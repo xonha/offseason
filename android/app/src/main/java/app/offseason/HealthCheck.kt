@@ -49,7 +49,7 @@ object HealthCheck {
                 check.fileSizeTooSmall -> items += HealthItem(
                     false,
                     "USB filesystem",
-                    "${check.fsType?.uppercase() ?: "FAT32"} max ~${check.maxFileGb?.toInt() ?: 4} GB/file — format as exFAT on a PC",
+                    "${check.fsType?.uppercase() ?: "FAT32"} max ~${check.maxFileGb?.toInt() ?: 4} GB/file. Larger files will fail",
                 )
                 else -> items += HealthItem(
                     true,

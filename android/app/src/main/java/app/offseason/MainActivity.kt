@@ -706,15 +706,14 @@ class MainActivity : AppCompatActivity() {
             } else if (check.fileSizeTooSmall) {
                 val fsLabel = check.fsType?.uppercase() ?: "FAT32"
                 AlertDialog.Builder(this)
-                    .setTitle("Format this drive as exFAT")
+                    .setTitle("Large files will not fit on this drive")
                     .setMessage(
-                        "This USB is $fsLabel (max ~${check.maxFileGb?.toInt() ?: 4} GB per file). " +
-                            "Movie files are usually larger, so caching will fail.\n\n" +
-                            "Do this on a computer (the TV app cannot format the drive safely):\n" +
-                            "1. Plug the drive into a PC\n" +
-                            "2. Back up anything you need\n" +
-                            "3. Format as exFAT\n" +
-                            "4. Plug it back into the TV and Choose storage again",
+                        "This drive is $fsLabel: no file can be larger than " +
+                            "${check.maxFileGb?.toInt() ?: 4} GB. Larger episodes and movies will fail.\n\n" +
+                            "To remove the limit, back up the drive first, because both options erase it:\n\n" +
+                            "1. In the TV settings, under storage, set the drive up as device storage. " +
+                            "Android formats it and it then works only with this TV.\n" +
+                            "2. Or format it as exFAT on a computer. Some TVs do not accept exFAT.",
                     )
                     .setPositiveButton("OK", null)
                     .setNeutralButton("Use anyway") { _, _ -> saveUsbChoice(drive) }

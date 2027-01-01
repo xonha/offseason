@@ -128,7 +128,7 @@ object StorageMode {
         Prefs.setUsbSelection(context, cacheDir.absolutePath, drive.label, drive.path)
         val importMsg = AddonConfig.importFromUsb(context, File(drive.path), cacheDir)
         val fatNote = if (check.fileSizeTooSmall) {
-            "\nWarning: filesystem looks like FAT32 (max ~4 GB/file). Prefer exFAT."
+            "\nWarning: this drive is FAT32, so files over 4 GB will not fit."
         } else {
             ""
         }
