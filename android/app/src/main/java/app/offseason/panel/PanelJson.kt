@@ -77,7 +77,7 @@ object PanelJson {
         .orNull("problem", s.problem)
 
     /** "preparing", "downloading", "queued", "waiting", "paused" or "finished", and why. */
-    private fun seasonState(job: SeasonJob): Pair<String, String?> {
+    fun seasonState(job: SeasonJob): Pair<String, String?> {
         val pending = job.episodes.filter { it.state == EpisodeState.PENDING }
         val downloading = job.episodes.any { it.state == EpisodeState.DOWNLOADING }
         return when {
