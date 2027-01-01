@@ -4,6 +4,7 @@ import android.content.Context
 import app.localcache.config.AddonConfig
 import app.localcache.net.LanAddress
 import app.localcache.net.LanIpDetector
+import app.localcache.server.AdminAuth
 
 object Prefs {
     /** Stremio build: 7100. WuPlay build: 7001 (see [BuildConfig.DEFAULT_PORT]). */
@@ -115,6 +116,26 @@ object Prefs {
     fun setAutoNextEpisode(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("auto_next_episode", enabled).apply()
     }
+
+    fun startWithTv(context: Context): Boolean =
+        prefs(context).getBoolean("start_with_tv", true)
+
+    fun setStartWithTv(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("start_with_tv", enabled).apply()
+    }
+
+    fun stoppedByUser(context: Context): Boolean =
+        prefs(context).getBoolean("stopped_by_user", false)
+
+    fun setStoppedByUser(context: Context, stopped: Boolean) {
+        prefs(context).edit().putBoolean("stopped_by_user", stopped).apply()
+    }
+
+    /** One per install, made the first time it is needed. Shown on the TV, never logged. */
+    @Synchronized
+    fun adminPin(context: Context): String =
+        prefs(context).getString("admin_pin", null)
+            ?: AdminAuth.newPin().also { prefs(context).edit().putString("admin_pin", it).commit() }
 
     /**
      * Show magnet streams and download them peer-to-peer. Off by default: torrent traffic is

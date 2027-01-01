@@ -1,7 +1,10 @@
 package app.localcache.torrent
 
+import android.app.ActivityManager
+import android.os.SystemClock
 import android.util.Log
 import app.localcache.DiagLog
+import app.localcache.LocalCacheApp
 import app.localcache.storage.CacheEntry
 import org.libtorrent4j.AlertListener
 import org.libtorrent4j.PieceIndexBitfield
@@ -174,7 +177,28 @@ object TorrentEngine {
         setBoolean(settings_pack.bool_types.enable_outgoing_utp.swigValue(), false)
         setBoolean(settings_pack.bool_types.prioritize_partial_pieces.swigValue(), true)
         maxQueuedDiskBytes(8 * 1024 * 1024)
+        deviceTuning()?.let { apply(it) }
     }
+
+    private fun SettingsPack.apply(tuning: TorrentTuning) {
+        fun set(key: settings_pack.int_types, value: Int) {
+            setInteger(key.swigValue(), value)
+        }
+        connectionsLimit(tuning.connections)
+        maxQueuedDiskBytes(tuning.diskQueueBytes)
+        maxPeerlistSize(tuning.peerList)
+        set(settings_pack.int_types.max_peer_recv_buffer_size, tuning.receiveBufferBytes)
+        set(settings_pack.int_types.checking_mem_usage, tuning.checkingBlocks)
+        set(settings_pack.int_types.aio_threads, tuning.aioThreads)
+        set(settings_pack.int_types.hashing_threads, tuning.hashingThreads)
+    }
+
+    private fun deviceTuning(): TorrentTuning? = runCatching {
+        val memory = ActivityManager.MemoryInfo()
+        LocalCacheApp.instance.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+        val runtime = Runtime.getRuntime()
+        TorrentTuning.forDevice(memory.totalMem, runtime.maxMemory(), runtime.availableProcessors())
+    }.getOrNull()
 
     fun shutdown() {
         synchronized(lock) {
@@ -219,6 +243,7 @@ object TorrentEngine {
      *
      * Blocks until the file is complete, cancelled, or judged dead. [onMetadata] is called once
      * the real file size is known and must return false to abort (for example: no room on disk).
+     * Nothing is requested from peers until [onMetadata] has accepted and the file has its name.
      */
     fun download(
         entry: CacheEntry,
@@ -272,6 +297,10 @@ object TorrentEngine {
             // and do not resume, metadata never arrives and progress sits at 0% forever.
             runCatching { added.unsetFlags(TorrentFlags.AUTO_MANAGED) }
             runCatching { added.unsetFlags(TorrentFlags.PAUSED.or_(TorrentFlags.UPLOAD_MODE)) }
+            // Upload mode still fetches the file list, but writes no piece of any file. Data
+            // arriving before the rename below would land under the torrent's own name, move
+            // over the partial and pass for verified before the recheck had run.
+            added.setFlags(TorrentFlags.UPLOAD_MODE)
             runCatching { added.resume() }
             DiagLog.t("resumed after add ${snapshot(added)}")
 
@@ -334,6 +363,7 @@ object TorrentEngine {
             }
 
             runCatching { added.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) }
+            added.unsetFlags(TorrentFlags.UPLOAD_MODE)
 
             val pieceLength = torrentInfo.pieceLength().toLong()
             if (pieceLength <= 0) return Result(false, "Torrent piece size was 0")
@@ -440,9 +470,10 @@ object TorrentEngine {
         entry: CacheEntry,
         cancelled: () -> Boolean,
     ): TorrentInfo? {
-        val deadline = System.currentTimeMillis() + METADATA_TIMEOUT_MS
+        // uptimeMillis here and in pump(): a TV in standby must not look like a dead swarm.
+        val deadline = SystemClock.uptimeMillis() + METADATA_TIMEOUT_MS
         var waitTick = 0
-        while (System.currentTimeMillis() < deadline) {
+        while (SystemClock.uptimeMillis() < deadline) {
             if (cancelled() || !handle.isValid) return null
 
             val status = runCatching { handle.status() }.getOrNull()
@@ -483,10 +514,8 @@ object TorrentEngine {
         cancelled: () -> Boolean,
     ): Result {
         var cursor = firstPiece
-        var lastProgressAt = System.currentTimeMillis()
-        var lastContiguous = -1L
+        val clock = PumpClock(SystemClock.uptimeMillis())
         var tick = 0
-        val startedAt = System.currentTimeMillis()
 
         while (true) {
             if (cancelled()) return Result(false, null)
@@ -516,21 +545,17 @@ object TorrentEngine {
             entry.verifiedBytes = verified
             entry.bytesPerSec = status?.downloadRate()?.toLong() ?: 0L
 
-            if (contiguous > lastContiguous) {
-                lastContiguous = contiguous
-                lastProgressAt = System.currentTimeMillis()
-            }
-
             if (cursor > lastPiece) return Result(true)
             if (status?.isFinished == true && contiguous >= fileSize) return Result(true)
 
             val peers = status?.numPeers() ?: 0
             val seeds = status?.numSeeds() ?: 0
             val state = status?.state()?.name?.lowercase().orEmpty()
+            val checking = state.contains("checking")
             report(
                 entry,
                 when {
-                    state.contains("checking") -> "checking the part already on disk…"
+                    checking -> "checking the part already on disk…"
                     peers == 0 -> "searching for peers…"
                     contiguous < 4L * 1024 * 1024 ->
                         "$peers peers · ${verified / (1024 * 1024)} MB in · opening the file"
@@ -539,7 +564,7 @@ object TorrentEngine {
             )
 
             tick++
-            val now = System.currentTimeMillis()
+            val now = SystemClock.uptimeMillis()
             if (DiagLog.enabled && (tick <= 8 || tick % 3 == 0)) {
                 DiagLog.t(
                     "pump tick=$tick contig=$contiguous cursor=$cursor " +
@@ -548,15 +573,15 @@ object TorrentEngine {
                 )
             }
 
-            val idleMs = now - lastProgressAt
-            if (contiguous <= 0 && now - startedAt > FIRST_BYTES_TIMEOUT_MS) {
+            val idle = clock.tick(now, contiguous, checking)
+            if (idle.sinceStart > FIRST_BYTES_TIMEOUT_MS) {
                 return Result(
                     false,
                     "Torrent sent no usable data in 5 min " +
                         "($state, $peers peers, $seeds seeds, ${verified / (1024 * 1024)} MB verified)",
                 )
             }
-            if (contiguous > 0 && idleMs > STALL_TIMEOUT_MS) {
+            if (contiguous > 0 && idle.sinceProgress > STALL_TIMEOUT_MS) {
                 return Result(false, "Torrent stalled at ${contiguous / (1024 * 1024)} MB ($peers peers)")
             }
 

@@ -31,6 +31,8 @@ data class CacheEntry(
      * Completing an auto-prefetched episode must not chain into the whole season.
      */
     var autoPrefetched: Boolean = false,
+    /** Part of a season download: the quota cleanup must not delete it. */
+    var pinned: Boolean = false,
     /** Magnet stream: downloaded by [app.localcache.torrent.TorrentEngine], not over HTTP. */
     val isTorrent: Boolean = false,
     /** Which file inside the torrent the addon pointed at, when it said. */
@@ -76,6 +78,7 @@ object CacheRegistry {
             )
         }
         entry.filePath = item.file.absolutePath
+        if (item.pinned) entry.pinned = true
         // A half-written torrent file is sparse and already full-length on disk, so its size
         // says nothing about what is readable. Leave that to the engine.
         if (!entry.isTorrent || item.complete) {
@@ -101,6 +104,7 @@ object CacheRegistry {
         entry.downloadedBytes = 0
         entry.lastError = null
         entry.filePath = null
+        entry.pinned = false
     }
 
     /** After storage mode changes, forget on-disk bindings so labels/progress match the new folder. */
@@ -112,6 +116,7 @@ object CacheRegistry {
             entry.filePath = null
             entry.lastError = null
             entry.bytesPerSec = 0
+            entry.pinned = false
         }
     }
 

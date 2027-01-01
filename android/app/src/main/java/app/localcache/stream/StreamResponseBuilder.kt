@@ -38,6 +38,14 @@ object StreamResponseBuilder {
         return JSONObject().put("streams", streams).toString()
     }
 
+    /** No bingeGroup, so Stremio's auto-play can never pick it for the next episode. */
+    fun seasonRow(season: Int, description: String, url: String): JSONObject =
+        JSONObject()
+            .put("name", "⬇️ Temporada $season")
+            .put("description", description)
+            .put("url", url)
+            .put("behaviorHints", JSONObject().put("notWebReady", true))
+
     fun toJson(
         lanHost: String,
         port: Int,
@@ -48,6 +56,8 @@ object StreamResponseBuilder {
         enabledDebrid: List<String> = AddonConfig.ALL_DEBRID_SERVICES,
         configured: Boolean = true,
         storageLabel: String = "USB",
+        /** Appended after everything else, whether or not there were any picks. */
+        extra: JSONObject? = null,
     ): String {
         val picks = build.picks
         val streams = JSONArray()
@@ -118,6 +128,7 @@ object StreamResponseBuilder {
             }
         }
 
+        extra?.let { streams.put(it) }
         return JSONObject().put("streams", streams).toString()
     }
 }

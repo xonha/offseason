@@ -6,14 +6,19 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import app.localcache.server.ServerManager
+import app.localcache.storage.DiskQuota
 import app.localcache.storage.DownloadEngine
+import app.localcache.storage.LocalLibrary
+import app.localcache.storage.SeasonQueue
 import app.localcache.torrent.TorrentEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * Keeps the process alive while the user is over in Stremio watching.
@@ -32,6 +38,9 @@ import kotlinx.coroutines.launch
 class CacheForegroundService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var renewedAt = 0L
+    private val driveWatch = DriveWatch()
     private val scope = CoroutineScope(Dispatchers.Main)
     private var notifyJob: Job? = null
 
@@ -43,6 +52,7 @@ class CacheForegroundService : Service() {
             NotificationManager.IMPORTANCE_LOW,
         )
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        PowerWatch.register(this) { holdLocks() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -63,8 +73,6 @@ class CacheForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        acquireWakeLock()
-
         // The activity normally starts the server first; this covers a restart by Android.
         if (!ServerManager.isRunning()) {
             try {
@@ -74,6 +82,7 @@ class CacheForegroundService : Service() {
             }
         }
 
+        holdLocks()
         startNotificationUpdates()
         return START_STICKY
     }
@@ -83,12 +92,61 @@ class CacheForegroundService : Service() {
         notifyJob = scope.launch {
             val manager = getSystemService(NotificationManager::class.java)
             while (true) {
+                PowerWatch.checkSuspend()
+                holdLocks()
+                noticeDrive()
                 val port = ServerManager.activePort() ?: Prefs.serverPort(this@CacheForegroundService)
-                val text = "${DownloadEngine.statusLine()} · port $port"
+                val season = SeasonQueue.notificationLine()?.let { "$it · " }.orEmpty()
+                val text = "$season${DownloadEngine.statusLine()} · port $port"
                 runCatching { manager.notify(NOTIFICATION_ID, buildNotification(text)) }
                 delay(5_000)
             }
         }
+    }
+
+    /** The drive can mount well after the server is up, above all just after boot. */
+    private fun noticeDrive() {
+        val available = Prefs.cacheDirPath(this)?.let { File(it).isDirectory } == true
+        if (!driveWatch.appeared(available)) return
+        Log.i(TAG, "cache folder is back, reading the library again")
+        scope.launch(Dispatchers.IO) {
+            runCatching { LocalLibrary.rehydrate(applicationContext) }
+            runCatching { DiskQuota.trim(applicationContext) }
+            SeasonQueue.kick()
+        }
+    }
+
+    /**
+     * Holds the CPU and Wi-Fi from before the screen goes off for as long as a download or a
+     * season job can progress, renewing without a gap (the first wake lock only lasts 8 hours,
+     * which a long queue can outlive), and lets both go once nothing can.
+     */
+    private fun holdLocks() {
+        val needed = DownloadEngine.isBusy() || SeasonQueue.needsAwake()
+        val wake = wakeLock ?: newWakeLock() ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (needed) {
+            if (!wake.isHeld || now - renewedAt > WAKE_LOCK_RENEW_MS) {
+                val renewal = wake.isHeld
+                runCatching { wake.acquire(WAKE_LOCK_TIMEOUT_MS) }
+                    .onSuccess { Log.i(PowerWatch.TAG, if (renewal) "wake lock renewed" else "wake lock acquired") }
+                renewedAt = now
+            }
+        } else if (wake.isHeld) {
+            runCatching { wake.release() }
+                .onSuccess { Log.i(PowerWatch.TAG, "wake lock released") }
+        }
+
+        val wifi = wifiLock ?: applicationContext.getSystemService(WifiManager::class.java)
+            ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "LocalCache::download")
+            ?.also {
+                it.setReferenceCounted(false)
+                wifiLock = it
+            }
+            ?: return
+        if (needed == wifi.isHeld) return
+        runCatching { if (needed) wifi.acquire() else wifi.release() }
+            .onSuccess { Log.i(PowerWatch.TAG, if (needed) "wifi lock acquired" else "wifi lock released") }
     }
 
     private fun buildNotification(text: String) =
@@ -100,20 +158,22 @@ class CacheForegroundService : Service() {
             .setOnlyAlertOnce(true)
             .build()
 
-    private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
-        val pm = getSystemService(PowerManager::class.java) ?: return
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LocalCache::download").apply {
-            setReferenceCounted(false)
-            runCatching { acquire(WAKE_LOCK_TIMEOUT_MS) }
-        }
-    }
+    private fun newWakeLock(): PowerManager.WakeLock? =
+        getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LocalCache::download")
+            ?.also {
+                it.setReferenceCounted(false)
+                wakeLock = it
+            }
 
     override fun onDestroy() {
         notifyJob?.cancel()
         scope.cancel()
+        PowerWatch.unregister(this)
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         wakeLock = null
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+        wifiLock = null
         ServerManager.stop()
         // The libtorrent session outlives coroutines on its own threads; without this it keeps
         // the swarm connections (and the radio) alive after the service is gone.
@@ -128,6 +188,7 @@ class CacheForegroundService : Service() {
         private val CHANNEL_ID: String get() = BuildConfig.PREFS_FILE
         private const val NOTIFICATION_ID = 1
         private const val WAKE_LOCK_TIMEOUT_MS = 8L * 60 * 60 * 1000
+        private const val WAKE_LOCK_RENEW_MS = 10L * 60 * 1000
 
         fun start(context: Context) {
             val intent = Intent(context, CacheForegroundService::class.java)

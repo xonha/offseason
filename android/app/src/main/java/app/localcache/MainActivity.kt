@@ -20,6 +20,7 @@ import app.localcache.server.RequestLog
 import app.localcache.server.ServerManager
 import app.localcache.storage.DiskQuota
 import app.localcache.storage.DownloadEngine
+import app.localcache.storage.SeasonQueue
 import app.localcache.storage.StorageMode
 import app.localcache.storage.UsbDriveDetector
 import app.localcache.update.UpdateChecker
@@ -111,6 +112,12 @@ class MainActivity : AppCompatActivity() {
         refreshLanIp(showDialogIfMultiple = Prefs.manualLanHost(this) == null)
         refreshUi()
         checkForUpdate()
+        // Reopening the app after it was killed picks the season download back up.
+        if (!serverRunning && !Prefs.stoppedByUser(this) && SeasonQueue.hasPendingWork() &&
+            StorageMode.isReady(this)
+        ) {
+            startLocalServer()
+        }
         if (BuildConfig.WUPLAY_MODE && Prefs.publicHost(this) == null) {
             detectPublicIpQuiet()
         }
@@ -168,6 +175,7 @@ class MainActivity : AppCompatActivity() {
             statusText.text = "Starting server…"
             val started = ServerManager.start(this)
             CacheForegroundService.start(this)
+            Prefs.setStoppedByUser(this, false)
             serverRunning = true
             statusText.text = buildString {
                 append("Server running on port ${started.port}")
@@ -200,6 +208,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopLocalServer() {
+        Prefs.setStoppedByUser(this, true)
         CacheForegroundService.stop(this)
         ServerManager.stop()
         serverRunning = false
@@ -270,6 +279,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         urlText.text = buildString {
+            appendLine("PIN das configurações: ${Prefs.adminPin(this@MainActivity)}")
+            appendLine()
             appendLine("1) Configure first (phone/PC on same Wi‑Fi):")
             appendLine(Prefs.settingsUrl(this@MainActivity))
             appendLine("Paste your Torrentio / Comet manifest.json URLs, then Save.")

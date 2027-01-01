@@ -39,6 +39,8 @@ object AutoNextEpisode {
         if (!entry.type.equals("series", ignoreCase = true)) return
         val id = entry.id?.trim().orEmpty()
         if (id.isBlank() || ':' !in id) return
+        // The season queue is already fetching what comes next.
+        if (SeasonQueue.ownsEpisode(id)) return
 
         val appCtx = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
@@ -47,12 +49,13 @@ object AutoNextEpisode {
                     Log.i(TAG, "no next episode after $id")
                     return@launch
                 }
+                if (SeasonQueue.ownsEpisode(nextId)) return@launch
                 Log.i(TAG, "auto-next (one ahead): $id → $nextId")
                 var key = prepareDownload(appCtx, nextId)
                 if (key == null) {
                     val parsed = parseEpisodeId(id) ?: return@launch
                     val rollover = "${parsed.first}:${parsed.second + 1}:1"
-                    if (rollover != nextId) {
+                    if (rollover != nextId && !SeasonQueue.ownsEpisode(rollover)) {
                         Log.i(TAG, "auto-next: trying season rollover $rollover")
                         key = prepareDownload(appCtx, rollover)
                     }
@@ -158,8 +161,9 @@ object AutoNextEpisode {
         } else {
             0L
         }
+        val limit = Prefs.cacheDirPath(context)?.let { Filesystems.limitFor(it) }
         val built = TvStreamOrder.buildOrdered(
-            allStreams = streams,
+            allStreams = streams.filterNot { Filesystems.knownTooLarge(it, limit) },
             onDrive = emptyList(),
             quality = cfg.streamQuality,
             enabledDebrid = cfg.debridServices,
@@ -182,7 +186,7 @@ object AutoNextEpisode {
         return pick.stream.cacheKey
     }
 
-    private fun usablePick(context: Context, pick: StreamPick): Boolean {
+    internal fun usablePick(context: Context, pick: StreamPick): Boolean {
         if (pick.slot == "fits_none") return false
         val url = pick.stream.url
         if (url.isBlank()) return false

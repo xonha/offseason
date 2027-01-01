@@ -92,14 +92,7 @@ object DiskQuota {
         // still under the limit, and then no amount of quota headroom helps.
         if (usage > target || free < requiredBytes) {
             val protectedPaths = protectedPaths(keepKeys)
-            val candidates = root.listFiles()
-                ?.filter {
-                    it.isFile &&
-                        it.absolutePath !in protectedPaths &&
-                        !it.name.endsWith(".meta.json")
-                }
-                ?.sortedBy { it.lastModified() }
-                ?: emptyList()
+            val candidates = Pinning.evictable(root, protectedPaths)
 
             for (file in candidates) {
                 if (usage <= target && free >= requiredBytes) break
@@ -150,6 +143,7 @@ object DiskQuota {
         }
 
         CacheRegistry.all().forEach { CacheRegistry.markEvicted(it.cacheKey) }
+        SeasonQueue.onAllDeleted(root.absolutePath)
         Log.i(TAG, "cache wiped: $deleted file(s), ${freed / (1024 * 1024)} MB")
         return Wipe(deleted, freed, failed)
     }
@@ -160,7 +154,7 @@ object DiskQuota {
         CacheRegistry.all().forEach { entry ->
             val busy = entry.status == "downloading" || entry.cacheKey in keepKeys
             val recent = now - entry.lastAccessMs < PROTECT_RECENT_MS
-            if (busy || recent) {
+            if (busy || recent || entry.pinned) {
                 entry.filePath?.let {
                     paths.add(it)
                     paths.add("$it.part")

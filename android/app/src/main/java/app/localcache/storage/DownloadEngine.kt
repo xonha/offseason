@@ -65,7 +65,15 @@ object DownloadEngine {
     private data class Target(val final: File, val part: File)
 
     /** One download attempt, so a cancelled run can tell itself apart from a failure. */
-    private class Run(val cacheKey: String) {
+    private class Run(val cacheKey: String, val season: Boolean = false) {
+        /** Ran out of room, which another source would not fix. */
+        @Volatile
+        var noSpace = false
+
+        /** The file does not fit the drive's filesystem; a smaller source would. */
+        @Volatile
+        var tooLarge = false
+
         @Volatile
         var cancelled = false
 
@@ -111,62 +119,105 @@ object DownloadEngine {
             if (activeKeyValue == cacheKey && activeJob?.isActive == true) return
 
             // Newest request has priority — park whatever was running.
+            activeRun?.takeIf { it.season }?.let { SeasonQueue.onPreempted(it.cacheKey) }
             val previous = stopActiveLocked("paused — another movie was started", deletePartial = false)
 
-            val run = Run(cacheKey)
-            activeRun = run
-            activeKeyValue = cacheKey
-            entry.status = "downloading"
-            entry.lastError = null
-            entry.bytesPerSec = 0
-            Log.i(TAG, "start $cacheKey -> ${target.final.absolutePath}")
-            DiagLog.i(
-                "download start $cacheKey torrent=${entry.isTorrent} " +
-                    "part=${target.part.absolutePath} status=${entry.status}",
-            )
+            launchLocked(ctx, entry, target, Run(cacheKey), previous)
+        }
+    }
 
-            activeJob = CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    // Let the old connection finish tearing down before touching the drive.
-                    previous?.join()
+    /**
+     * Starts an episode of a season download, only when nothing else is downloading:
+     * unlike [ensureStarted] it never preempts and never touches the resume queue.
+     * [stillWanted] is checked under the engine lock, so a pause cannot slip in between.
+     */
+    fun startSeason(context: Context, cacheKey: String, stillWanted: () -> Boolean): Boolean {
+        val ctx = context.applicationContext
+        appContext = ctx
+        val entry = CacheRegistry.get(cacheKey) ?: return false
+        if (entry.isTorrent && !Prefs.allowTorrents(ctx)) return false
+        synchronized(lock) {
+            if (activeKeyValue != null || !stillWanted()) return false
+            val target = resolveTarget(ctx, entry) ?: return false
+            if (target.part.exists() && !entry.isTorrent) entry.downloadedBytes = target.part.length()
+            launchLocked(ctx, entry, target, Run(cacheKey, season = true), previous = null)
+            return true
+        }
+    }
 
-                    if (run.cancelled) return@launch
+    /** Stops the running download only if the season queue started it, keeping the partial. */
+    fun stopSeasonRun(reason: String, matches: (String) -> Boolean = { true }) {
+        synchronized(lock) {
+            val run = activeRun ?: return
+            if (run.season && matches(run.cacheKey)) stopActiveLocked(reason, deletePartial = false)
+        }
+    }
 
-                    if (entry.isTorrent) {
-                        downloadTorrent(ctx, entry, target, run)
-                        return@launch
-                    }
+    private fun launchLocked(ctx: Context, entry: CacheEntry, target: Target, run: Run, previous: Job?) {
+        val cacheKey = run.cacheKey
+        activeRun = run
+        activeKeyValue = cacheKey
+        entry.status = "downloading"
+        entry.lastError = null
+        entry.bytesPerSec = 0
+        Log.i(TAG, "start $cacheKey -> ${target.final.absolutePath}")
+        DiagLog.i(
+            "download start $cacheKey torrent=${entry.isTorrent} " +
+                "part=${target.part.absolutePath} status=${entry.status}",
+        )
 
-                    if (entry.totalBytes <= 0) {
-                        val total = UpstreamProxy.fetchTotalBytesSync(entry.url)
-                        if (total > 0) entry.totalBytes = total
-                    }
+        activeJob = CoroutineScope(Dispatchers.IO).launch {
+            try {
+                // Let the old connection finish tearing down before touching the drive.
+                previous?.join()
 
-                    if (run.cancelled) return@launch
+                if (run.cancelled) return@launch
 
-                    val budget = makeRoom(ctx, entry, target) ?: return@launch
-
-                    // Record where this file came from before writing a byte, so the drive
-                    // stays self-describing even if the app or the upstream disappears.
-                    LocalLibrary.writeMeta(entry)
-
-                    download(entry, target, budget, run)
-                } finally {
-                    val finishedOk = synchronized(lock) {
-                        if (activeRun === run) {
-                            activeRun = null
-                            activeJob = null
-                            activeKeyValue = null
-                        }
-                        !run.cancelled && entry.status == "complete"
-                    }
-                    if (finishedOk) {
-                        AutoNextEpisode.onDownloadComplete(ctx, entry)
-                    }
-                    if (finishedOk || (!run.cancelled && entry.status == "error")) {
-                        startNextQueued(ctx)
-                    }
+                if (entry.isTorrent) {
+                    downloadTorrent(ctx, entry, target, run)
+                    return@launch
                 }
+
+                if (entry.totalBytes <= 0) {
+                    val total = UpstreamProxy.fetchTotalBytesSync(entry.url)
+                    if (total > 0) entry.totalBytes = total
+                }
+
+                if (run.cancelled) return@launch
+
+                // Before making room, so nothing is evicted for a file that cannot be stored.
+                val limit = Filesystems.limitFor(target.final.parent.orEmpty())
+                if (Filesystems.tooLarge(entry.totalBytes, limit)) {
+                    rejectTooLarge(entry, run)
+                    return@launch
+                }
+
+                val budget = makeRoom(ctx, entry, target, run) ?: return@launch
+
+                // Record where this file came from before writing a byte, so the drive
+                // stays self-describing even if the app or the upstream disappears.
+                LocalLibrary.writeMeta(entry)
+
+                download(entry, target, budget, limit, run)
+            } finally {
+                val finishedOk = synchronized(lock) {
+                    if (activeRun === run) {
+                        activeRun = null
+                        activeJob = null
+                        activeKeyValue = null
+                    }
+                    !run.cancelled && entry.status == "complete"
+                }
+                if (finishedOk && !run.season) {
+                    AutoNextEpisode.onDownloadComplete(ctx, entry)
+                }
+                if (run.season && !run.cancelled) {
+                    SeasonQueue.onRunEnded(entry, finishedOk, run.noSpace, run.tooLarge)
+                }
+                if (finishedOk || (!run.cancelled && entry.status == "error")) {
+                    startNextQueued(ctx)
+                }
+                SeasonQueue.kick()
             }
         }
     }
@@ -291,6 +342,9 @@ object DownloadEngine {
         val keys = cacheKeys.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (keys.isEmpty()) return "No files selected."
 
+        // Before stopping anything, so the season queue cannot fetch these straight back.
+        SeasonQueue.onDeleted(keys)
+
         var deleted = 0
         val stoppedActive = synchronized(lock) {
             resumeQueue.removeAll(keys.toSet())
@@ -383,9 +437,11 @@ object DownloadEngine {
      * Cancel the current download, e.g. when a stream turns out to be broken and the
      * viewer wants to try a different one. Returns a message for the UI.
      */
-    fun cancelActive(deletePartial: Boolean = true): String {
+    fun cancelActive(deletePartial: Boolean = true, pauseSeason: Boolean = true): String {
         synchronized(lock) {
-            if (activeKeyValue == null) return "Nothing is downloading"
+            val key = activeKeyValue ?: return "Nothing is downloading"
+            // An explicit stop of a season episode holds the whole season.
+            if (pauseSeason) SeasonQueue.onUserStopped(key)
             stopActiveLocked("cancelled from the app", deletePartial)
             return if (deletePartial) {
                 "Cancelled download and freed its partial file"
@@ -403,7 +459,7 @@ object DownloadEngine {
      * Frees space for this movie and returns the maximum bytes it may occupy,
      * or null if it cannot fit even after deleting old files.
      */
-    private fun makeRoom(context: Context, entry: CacheEntry, target: Target): Long? {
+    private fun makeRoom(context: Context, entry: CacheEntry, target: Target, run: Run): Long? {
         val onDisk = if (target.part.exists()) target.part.length() else 0L
         val needed = (entry.totalBytes - onDisk).coerceAtLeast(0)
         val result = DiskQuota.ensureSpace(context, needed, setOf(entry.cacheKey))
@@ -412,12 +468,21 @@ object DownloadEngine {
             val message = "Needs ${gb(needed)} GB but only ${gb(result.roomBytes)} GB " +
                 "is free after cleanup (limit ${Prefs.cacheMaxGb(context)} GB)"
             Log.e(TAG, "$message — ${entry.cacheKey}")
+            run.noSpace = true
             entry.status = "error"
             entry.lastError = message
             return null
         }
 
         return onDisk + result.roomBytes
+    }
+
+    private fun rejectTooLarge(entry: CacheEntry, run: Run) {
+        val message = "File is ${gb(entry.totalBytes)} GB; this drive is FAT32 and takes up to 4 GB per file"
+        Log.e(TAG, "$message — ${entry.cacheKey}")
+        run.tooLarge = true
+        entry.status = "error"
+        entry.lastError = message
     }
 
     /** Also fills in [CacheEntry.filePath] so progress can be read back from disk. */
@@ -439,7 +504,7 @@ object DownloadEngine {
         return Target(finalFile, CachePaths.partFile(finalFile))
     }
 
-    private fun download(entry: CacheEntry, target: Target, budgetBytes: Long, run: Run) {
+    private fun download(entry: CacheEntry, target: Target, budgetBytes: Long, limit: Long?, run: Run) {
         val partFile = target.part
         var downloaded = if (partFile.exists()) partFile.length() else 0L
         entry.downloadedBytes = downloaded
@@ -488,6 +553,8 @@ object DownloadEngine {
                     else -> contentLength.coerceAtLeast(entry.totalBytes)
                 }
 
+                if (Filesystems.tooLarge(entry.totalBytes, limit)) throw TooLarge()
+
                 val raw = FileOutputStream(partFile, downloaded > 0)
                 // Large coalesced writes: the player is reading the same file off the same
                 // flash drive, and lots of small writes make the head-thrashing much worse.
@@ -520,6 +587,12 @@ object DownloadEngine {
                                 entry.bytesPerSec = (downloaded - sampleBytes) * 1000 / (now - sampleAt)
                                 sampleAt = now
                                 sampleBytes = downloaded
+                            }
+
+                            // The server did not say how big the file was.
+                            if (Filesystems.tooLarge(downloaded, limit)) {
+                                entry.totalBytes = downloaded
+                                throw TooLarge()
                             }
 
                             if (downloaded > budgetBytes) {
@@ -558,9 +631,17 @@ object DownloadEngine {
                 return
             }
 
+            if (e is TooLarge) {
+                rejectTooLarge(entry, run)
+                partFile.delete()
+                entry.downloadedBytes = 0
+                return
+            }
+
             Log.e(TAG, "failed ${entry.cacheKey}: ${e.message}")
             entry.status = "error"
             entry.lastError = e.message ?: e.javaClass.simpleName
+            if (e is OutOfSpace || e.message?.contains("ENOSPC") == true) run.noSpace = true
             // A file that cannot fit will never finish — reclaim what it took.
             if (e is OutOfSpace) {
                 partFile.delete()
@@ -578,13 +659,17 @@ object DownloadEngine {
         // Write the sidecar before any bytes land so the drive stays self-describing.
         LocalLibrary.writeMeta(entry)
 
+        val limit = Filesystems.limitFor(target.final.parent.orEmpty())
         val result = TorrentEngine.download(
             entry = entry,
             partFile = target.part,
             finalFile = target.final,
             cancelled = { run.cancelled },
-            onMetadata = {
-                if (makeRoom(ctx, entry, target) == null) {
+            onMetadata = { size ->
+                if (Filesystems.tooLarge(size, limit)) {
+                    rejectTooLarge(entry, run)
+                    false
+                } else if (makeRoom(ctx, entry, target, run) == null) {
                     false
                 } else {
                     LocalLibrary.writeMeta(entry)
@@ -610,6 +695,8 @@ object DownloadEngine {
     private class OutOfSpace(message: String) : IllegalStateException(message)
 
     private class Cancelled : IllegalStateException("cancelled")
+
+    private class TooLarge : IllegalStateException("too large for the filesystem")
 
     /** Short line for the ongoing notification and the app screen. */
     fun statusLine(): String {

@@ -1,9 +1,11 @@
 package app.localcache.server
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import app.localcache.BuildConfig
 import app.localcache.Prefs
+import app.localcache.R
 import app.localcache.config.AddonConfig
 import app.localcache.model.StreamItem
 import app.localcache.model.StreamPick
@@ -12,6 +14,8 @@ import app.localcache.storage.DiskQuota
 import app.localcache.storage.DownloadEngine
 import app.localcache.storage.LocalLibrary
 import app.localcache.storage.PlaybackStatus
+import app.localcache.storage.SeasonQueue
+import app.localcache.storage.SeasonRules
 import app.localcache.storage.StorageMode
 import app.localcache.stream.StreamDiagnostics
 import app.localcache.stream.StreamLabelFormatter
@@ -19,6 +23,7 @@ import app.localcache.stream.StreamResponseBuilder
 import app.localcache.stream.TvStreamOrder
 import app.localcache.stream.UpstreamFetcher
 import fi.iki.elonen.NanoHTTPD
+import org.json.JSONObject
 import java.net.ServerSocket
 import java.net.URLDecoder
 
@@ -50,6 +55,8 @@ class LocalHttpServer(
         Log.i(TAG, "Listening on http://$lanHost:$listeningPort")
         runCatching { LocalLibrary.rehydrate(appContext) }
         runCatching { DiskQuota.trim(appContext) }
+        runCatching { SeasonQueue.start(appContext) }
+            .onFailure { Log.e(TAG, "season queue did not start", it) }
     }
 
     override fun stop() {
@@ -61,11 +68,63 @@ class LocalHttpServer(
     }
 
     override fun serve(session: IHTTPSession): Response {
-        return try {
-            handle(session)
+        val open = AdminAuth.isOpen(session.uri ?: "/")
+        val response = try {
+            refuse(session) ?: handle(session)
         } catch (e: Exception) {
             Log.e(TAG, "request failed: ${session.method} ${session.uri}", e)
             jsonResponse(Response.Status.INTERNAL_ERROR, """{"error":"${e.message}"}""")
+        }
+        // Only what Stremio reads is shared with other origins.
+        if (open) response.addCorsHeaders()
+        return response
+    }
+
+    /** The response for a request that must not go further, or null. */
+    private fun refuse(session: IHTTPSession): Response? {
+        val uri = session.uri ?: "/"
+        val method = session.method ?: Method.GET
+        if (method == Method.OPTIONS) return null
+        if (method == Method.POST &&
+            !AdminAuth.originAllowed(session.headers["origin"], session.headers["host"])
+        ) {
+            return closing(jsonResponse(Response.Status.FORBIDDEN, """{"error":"cross-origin request refused"}"""))
+        }
+        if (uri == "/login" || AdminAuth.isOpen(uri)) return null
+        if (auth.isValid(AdminAuth.cookie(session.headers["cookie"], SESSION_COOKIE))) return null
+        val page = uri.removeSuffix("/") == "/settings" || uri.removeSuffix("/") == "/logs"
+        val refusal = if (page) {
+            LoginPage.render(Response.Status.UNAUTHORIZED, AdminAuth.landing(uri.removeSuffix("/")))
+        } else {
+            jsonResponse(Response.Status.UNAUTHORIZED, """{"error":"login required"}""")
+        }
+        // The body of a refused POST is never read, so the connection cannot be reused.
+        return if (method == Method.GET || method == Method.HEAD) refusal else closing(refusal)
+    }
+
+    private fun closing(response: Response): Response = response.apply { closeConnection(true) }
+
+    private fun login(session: IHTTPSession): Response {
+        if (session.method != Method.POST) {
+            val next = AdminAuth.landing(session.parameters["next"]?.firstOrNull())
+            return LoginPage.render(Response.Status.OK, next)
+        }
+        session.parseBody(HashMap())
+        val next = AdminAuth.landing(session.parameters["next"]?.firstOrNull())
+        val pin = session.parameters["pin"]?.firstOrNull()?.trim().orEmpty()
+        return when (val result = auth.login(pin, Prefs.adminPin(appContext))) {
+            is AdminAuth.Login.Ok ->
+                newFixedLengthResponse(Response.Status.REDIRECT_SEE_OTHER, NanoHTTPD.MIME_PLAINTEXT, "").apply {
+                    addHeader("Location", next)
+                    addHeader("Set-Cookie", "$SESSION_COOKIE=${result.token}; Path=/; HttpOnly; SameSite=Strict")
+                    addHeader("Cache-Control", "no-store")
+                }
+            AdminAuth.Login.Wrong -> LoginPage.render(Response.Status.UNAUTHORIZED, next, "PIN incorreto.")
+            is AdminAuth.Login.Locked -> LoginPage.render(
+                Response.Status.TOO_MANY_REQUESTS,
+                next,
+                "Muitas tentativas. Espere ${(result.retryInMs + 999) / 1000} s.",
+            )
         }
     }
 
@@ -73,14 +132,14 @@ class LocalHttpServer(
         val uri = session.uri ?: "/"
         val method = session.method ?: Method.GET
 
-        // Stremio / WebView CORS preflight
+        // Stremio / WebView CORS preflight; serve() adds the headers where they are allowed.
         if (method == Method.OPTIONS) {
-            return newFixedLengthResponse(Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, "").apply {
-                addCorsHeaders()
-            }
+            return newFixedLengthResponse(Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, "")
         }
 
         when {
+            uri == "/login" -> return login(session)
+
             uri == "/health" -> {
                 val host = Prefs.lanHost(appContext)
                 val publicHost = Prefs.publicHost(appContext)
@@ -150,6 +209,10 @@ class LocalHttpServer(
             }
 
             uri == "/cancel" -> {
+                if (method != Method.POST) {
+                    return jsonResponse(Response.Status.METHOD_NOT_ALLOWED, """{"error":"use POST"}""")
+                }
+                session.parseBody(HashMap())
                 val keep = session.parameters?.get("keep")?.firstOrNull() == "1"
                 val message = DownloadEngine.cancelActive(deletePartial = !keep)
                 Log.i(TAG, "cancel requested: $message")
@@ -173,7 +236,11 @@ class LocalHttpServer(
                 val cfg = AddonConfig.load(appContext)
                 val qualityNote = if (cfg.is4kSound()) "4K sound" else "1080p"
                 val installUrl = Prefs.clientInstallUrl(appContext)
-                val appName = if (BuildConfig.WUPLAY_MODE) "Local Cache WuPlay" else "Local Cache"
+                val appName = when {
+                    BuildConfig.WUPLAY_MODE -> "Local Cache WuPlay"
+                    BuildConfig.FLAVOR == "temporada" -> appContext.getString(R.string.app_name)
+                    else -> "Local Cache"
+                }
                 val descClient = if (BuildConfig.WUPLAY_MODE) "WuPlay" else "Stremio"
                 return jsonResponse(
                     Response.Status.OK,
@@ -268,7 +335,8 @@ class LocalHttpServer(
                 val videoHost = resolveVideoHost(session)
                 val storageLabel = if (StorageMode.isInternal(appContext)) "device" else "USB"
                 val json = StreamResponseBuilder.toJson(
-                    lanHost = lanHost,
+                    // Read again: at boot the server can be up before the network is.
+                    lanHost = Prefs.lanHost(appContext),
                     port = listeningPort,
                     build = built,
                     progressOf = { key ->
@@ -280,10 +348,13 @@ class LocalHttpServer(
                     enabledDebrid = cfg.debridServices,
                     configured = cfg.hasAnyUpstream(),
                     storageLabel = storageLabel,
+                    extra = seasonRow(type, id, cfg, videoHost),
                 )
                 Log.i(TAG, "stream response bytes=${json.length} videoHost=$videoHost sample=${json.take(180)}")
                 return jsonResponse(Response.Status.OK, json)
             }
+
+            uri.startsWith("/season/") -> return SeasonClip.serve(appContext, session)
 
             uri.startsWith("/video/") -> {
                 val cacheKey = URLDecoder.decode(uri.removePrefix("/video/"), "UTF-8")
@@ -292,6 +363,24 @@ class LocalHttpServer(
         }
 
         return jsonResponse(Response.Status.NOT_FOUND, """{"error":"Not found"}""")
+    }
+
+    /** "Download the whole season", offered under the episode's ordinary streams. */
+    private fun seasonRow(
+        type: String,
+        id: String,
+        cfg: AddonConfig.Snapshot,
+        videoHost: String,
+    ): JSONObject? {
+        if (type != "series" || !cfg.hasAnyUpstream() || Prefs.cacheDirPath(appContext) == null) return null
+        val match = EPISODE_ID.find(id) ?: return null
+        val (imdb, seasonText) = match.destructured
+        val season = seasonText.toInt()
+        return StreamResponseBuilder.seasonRow(
+            season = season,
+            description = SeasonRules.describe(SeasonQueue.job(imdb, season), season),
+            url = "http://$videoHost:$listeningPort/season/$imdb/$season.mp4",
+        )
     }
 
     private fun callerHost(session: IHTTPSession): String? {
@@ -377,7 +466,6 @@ class LocalHttpServer(
 
     private fun jsonResponse(status: Response.Status, body: String): Response {
         return newFixedLengthResponse(status, "application/json; charset=utf-8", body).apply {
-            addCorsHeaders()
             // Stremio otherwise keeps an old stream list after USB ↔ internal switches.
             addHeader("Cache-Control", "no-store, no-cache, must-revalidate")
             addHeader("Pragma", "no-cache")
@@ -386,5 +474,12 @@ class LocalHttpServer(
 
     companion object {
         private const val TAG = "LocalHttpServer"
+
+        /** Cookies ignore the port, so each build needs its own name. */
+        private const val SESSION_COOKIE = "session_${BuildConfig.PREFS_FILE}"
+
+        /** Outlives a server restart, so that neither the lockout nor the sessions reset. */
+        private val auth = AdminAuth({ SystemClock.elapsedRealtime() })
+        private val EPISODE_ID = Regex("""^(tt\d+):(\d{1,3}):\d+$""")
     }
 }

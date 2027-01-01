@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import app.localcache.DiagLog
 import app.localcache.Prefs
+import app.localcache.storage.SeasonQueue
 import java.io.IOException
 
 /** One HTTP server for the whole app — picks a free port if needed. */
@@ -68,6 +69,7 @@ object ServerManager {
 
     @Synchronized
     fun stop() {
+        SeasonQueue.stop()
         stopQuietly()
     }
 

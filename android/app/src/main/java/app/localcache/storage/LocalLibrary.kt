@@ -16,7 +16,7 @@ import java.io.File
  */
 object LocalLibrary {
     private const val TAG = "LocalLibrary"
-    private const val META_SUFFIX = ".meta.json"
+    private const val META_SUFFIX = Pinning.META_SUFFIX
 
     data class Item(
         val cacheKey: String,
@@ -31,6 +31,7 @@ object LocalLibrary {
         val totalBytes: Long,
         val isTorrent: Boolean = false,
         val fileIndex: Int? = null,
+        val pinned: Boolean = false,
     )
 
     fun metaFile(finalFile: File): File = File(finalFile.absolutePath + META_SUFFIX)
@@ -49,10 +50,19 @@ object LocalLibrary {
             .put("totalBytes", entry.totalBytes)
             .put("isTorrent", entry.isTorrent)
             .put("fileIndex", entry.fileIndex ?: -1)
+            // A rewrite from an entry that never saw the sidecar must not unpin the file.
+            .put("pinned", entry.pinned || Pinning.isPinned(meta))
             .put("savedAt", System.currentTimeMillis())
 
         runCatching { meta.writeText(json.toString()) }
             .onFailure { Log.w(TAG, "could not write ${meta.name}: ${it.message}") }
+    }
+
+    /** Marks a file already on the drive as part of a season download. */
+    fun pin(finalFile: File) {
+        val meta = metaFile(finalFile)
+        runCatching { meta.writeText(JSONObject(meta.readText()).put("pinned", true).toString()) }
+            .onFailure { Log.w(TAG, "could not pin ${meta.name}: ${it.message}") }
     }
 
     fun deleteMeta(finalFile: File) {
@@ -87,6 +97,7 @@ object LocalLibrary {
                 totalBytes = meta.optLong("totalBytes").takeIf { it > 0 } ?: file.length(),
                 isTorrent = meta.optBoolean("isTorrent", false),
                 fileIndex = meta.optInt("fileIndex", -1).takeIf { it >= 0 },
+                pinned = meta.optBoolean("pinned", false),
             )
         }
     }

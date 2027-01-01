@@ -1,7 +1,9 @@
 package app.localcache
 
 import android.app.Application
+import android.os.SystemClock
 import android.util.Log
+import app.localcache.storage.SeasonQueue
 import app.localcache.storage.StorageMode
 import app.localcache.storage.UsbDriveDetector
 import java.io.File
@@ -11,6 +13,7 @@ class LocalCacheApp : Application() {
         super.onCreate()
         instance = this
         healCachePath()
+        SeasonQueue.load(this)
     }
 
     /**
@@ -33,6 +36,7 @@ class LocalCacheApp : Application() {
 
         val saved = Prefs.cacheDirPath(this) ?: return
         if (File(saved).isDirectory) return
+        if (!BootRules.mayRelocateDrive(SystemClock.elapsedRealtime())) return
 
         val found = UsbDriveDetector.relocateCacheDir(this)
         if (found == null) {

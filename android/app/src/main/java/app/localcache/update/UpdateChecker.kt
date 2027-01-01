@@ -65,6 +65,20 @@ object UpdateChecker {
         }
 
         val current = currentVersion()
+        // This build has no release of its own: upstream's APK would replace it with another app.
+        if (!BuildConfig.UPDATE_CHECK) {
+            return remember(
+                Status(
+                    currentVersion = current,
+                    latestVersion = null,
+                    updateAvailable = false,
+                    releaseUrl = null,
+                    apkUrl = null,
+                    releaseName = null,
+                    checkedAt = now,
+                ),
+            )
+        }
         return try {
             val request = Request.Builder()
                 .url(LATEST_API_URL)

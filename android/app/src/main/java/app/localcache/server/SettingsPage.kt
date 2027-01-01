@@ -6,8 +6,13 @@ import app.localcache.BuildConfig
 import app.localcache.DiagLog
 import app.localcache.Prefs
 import app.localcache.config.AddonConfig
+import app.localcache.storage.CacheRegistry
 import app.localcache.storage.DiskQuota
 import app.localcache.storage.DownloadEngine
+import app.localcache.storage.EpisodeState
+import app.localcache.storage.JobState
+import app.localcache.storage.SeasonQueue
+import app.localcache.storage.SeasonRules
 import app.localcache.storage.StorageMode
 import app.localcache.storage.UsbDriveDetector
 import app.localcache.torrent.TorrentEngine
@@ -54,6 +59,10 @@ object SettingsPage {
             "deleteCache" -> {
                 messages += StorageMode.deleteCache(context).message
             }
+            "seasonPause" -> SeasonQueue.pause(first("job"))
+            "seasonResume" -> SeasonQueue.resume(first("job"))
+            "seasonRetry" -> SeasonQueue.retry(first("job"))
+            "seasonCancel" -> SeasonQueue.cancel(first("job"))
             "resumeDownloads" -> {
                 messages += DownloadEngine.resumeSelected(context, all("resumeKey"))
             }
@@ -87,6 +96,7 @@ object SettingsPage {
                     allowTorrents = params.containsKey("allowTorrents"),
                 )
                 DiagLog.setEnabled(context, params.containsKey("debugLog"))
+                Prefs.setStartWithTv(context, params.containsKey("startWithTv"))
                 if (BuildConfig.WUPLAY_MODE) {
                     Prefs.setPublicHost(context, first("publicHost").ifBlank { null })
                 }
@@ -98,7 +108,7 @@ object SettingsPage {
             renderForm(
                 context,
                 AddonConfig.load(context),
-                saved = true,
+                saved = !action.startsWith("season"),
                 status = messages.joinToString("\n"),
             ),
         )
@@ -177,6 +187,7 @@ object SettingsPage {
         val autoNextChecked = if (snapshot.autoNextEpisode) "checked" else ""
         val torrentsChecked = if (snapshot.allowTorrents) "checked" else ""
         val debugChecked = if (Prefs.debugLog(context)) "checked" else ""
+        val startWithTvChecked = if (Prefs.startWithTv(context)) "checked" else ""
         val torrentHint = TorrentEngine.nativeError()
             ?.let { "<br/><b>Torrent engine failed to load on this device:</b> ${escape(it)}" }
             .orEmpty()
@@ -298,6 +309,8 @@ object SettingsPage {
     <div id="liveStatus">Loading…</div>
   </div>
 
+  ${seasonsSection()}
+
   <form method="POST" action="/settings">
     <label>Torrentio manifest.json URL(s)</label>
     <div id="torrentio-list">$torrentioRows</div>
@@ -345,6 +358,13 @@ object SettingsPage {
         Show magnet streams and download them peer-to-peer</label>
     </div>
     <p class="hint">Off by default. Debrid links stay first — torrents only fill in when nothing cached is available. While a torrent runs, your IP address is visible to everyone in the swarm, and it will be slower than a debrid link. Uploading is capped at 1 MB/s and stops the moment the file finishes.$torrentHint</p>
+
+    <label>Ao ligar a TV</label>
+    <div class="box">
+      <label class="row"><input type="checkbox" name="startWithTv" value="1" $startWithTvChecked>
+        Iniciar com a TV</label>
+    </div>
+    <p class="hint">O servidor sobe sozinho quando a TV liga. Se você parar o servidor no app, ele fica parado até iniciar de novo.</p>
 
     <label>Diagnostics</label>
     <div class="box">
@@ -485,6 +505,57 @@ object SettingsPage {
         """.trimIndent()
     }
 
+    /** Each job gets its own small form, outside the configuration form. */
+    private fun seasonsSection(): String {
+        val jobs = SeasonQueue.snapshot()
+        if (jobs.isEmpty()) return ""
+        val boxes = jobs.joinToString("\n") { job ->
+            val episodes = job.episodes.joinToString("\n") { episode ->
+                val state = when (episode.state) {
+                    EpisodeState.PENDING -> "na fila"
+                    EpisodeState.DOWNLOADING ->
+                        "baixando ${CacheRegistry.progress(episode.cacheKey.orEmpty())}%"
+                    EpisodeState.DONE -> "✅ no HD"
+                    EpisodeState.FAILED -> "falhou"
+                    EpisodeState.REMOVED -> "apagado"
+                }
+                val error = episode.error
+                    ?.takeIf { episode.state != EpisodeState.DONE }
+                    ?.let { " · ${escape(it)}" }
+                    .orEmpty()
+                """<div class="hint">Episódio ${episode.number}: $state$error</div>"""
+            }
+            fun button(action: String, label: String, style: String = "") =
+                """<button type="submit" class="action $style" name="action" value="$action">$label</button>"""
+            val buttons = buildList {
+                if (job.state == JobState.PAUSED) {
+                    add(button("seasonResume", "Continuar"))
+                } else if (!job.finished) {
+                    add(button("seasonPause", "Pausar", "secondary"))
+                }
+                if (job.failed > 0 || job.episodes.any { it.state == EpisodeState.REMOVED }) {
+                    add(button("seasonRetry", "Tentar de novo"))
+                }
+                add(button("seasonCancel", "Cancelar", "danger"))
+            }.joinToString("\n")
+            """
+            <form method="POST" action="/settings" class="box">
+              <input type="hidden" name="job" value="${escape(job.id)}">
+              <b>${escape(job.title.ifBlank { job.imdb })} · Temporada ${job.season}</b>
+              <div>${escape(SeasonRules.describe(job, job.season))}</div>
+              $episodes
+              $buttons
+            </form>
+            """.trimIndent()
+        }
+        return """
+        <h2>Temporadas</h2>
+        <p class="hint">Cancelar mantém os episódios já baixados e descarta os incompletos.
+          <a href="/settings">Atualizar</a></p>
+        $boxes
+        """.trimIndent()
+    }
+
     private fun escape(value: String): String =
         value.replace("&", "&amp;")
             .replace("\"", "&quot;")
@@ -493,6 +564,6 @@ object SettingsPage {
 
     private fun html(body: String): Response =
         NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", body).apply {
-            addHeader("Access-Control-Allow-Origin", "*")
+            addHeader("Cache-Control", "no-store")
         }
 }

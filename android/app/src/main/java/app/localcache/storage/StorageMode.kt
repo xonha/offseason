@@ -67,7 +67,7 @@ object StorageMode {
             )
         }
 
-        DownloadEngine.cancelActive(deletePartial = true)
+        DownloadEngine.cancelActive(deletePartial = true, pauseSeason = false)
 
         val dir = internalCacheDir(context)
         if (!dir.exists() && !dir.mkdirs()) {
@@ -162,7 +162,7 @@ object StorageMode {
      * Caller must prompt for USB (or Start stays blocked).
      */
     fun disableInternal(context: Context): String {
-        DownloadEngine.cancelActive(deletePartial = true)
+        DownloadEngine.cancelActive(deletePartial = true, pauseSeason = false)
         val wiped = wipeInternalFiles(context)
         Prefs.clearStorageSelection(context)
         invalidateStreamCaches(context)
@@ -186,7 +186,7 @@ object StorageMode {
      */
     fun prepareForUsbSelection(context: Context) {
         if (isInternal(context)) {
-            DownloadEngine.cancelActive(deletePartial = true)
+            DownloadEngine.cancelActive(deletePartial = true, pauseSeason = false)
             wipeInternalFiles(context)
         }
         invalidateStreamCaches(context)

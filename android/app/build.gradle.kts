@@ -21,6 +21,7 @@ android {
         buildConfigField("int", "DEFAULT_PORT", "7100")
         buildConfigField("String", "CLIENT_NAME", "\"Stremio\"")
         buildConfigField("String", "ADDON_ID", "\"org.localcache.release\"")
+        buildConfigField("boolean", "UPDATE_CHECK", "true")
 
         // Android TV boxes are arm only. Skipping x86 keeps the torrent engine
         // from tripling the APK for architectures nobody installs this on.
@@ -52,6 +53,24 @@ android {
             // Waydroid / emulators are x86_64. TV releases stay arm-only via defaultConfig.
             ndk {
                 abiFilters += "x86_64"
+            }
+        }
+        create("temporada") {
+            // Own identity (id, prefs, addon id, port) so it installs beside the official app.
+            dimension = "audience"
+            applicationId = "app.localcache.temporada"
+            resValue("string", "app_name", "Local Cache Temporadas")
+            buildConfigField("String", "PREFS_FILE", "\"local_cache_temporada\"")
+            buildConfigField("String", "ADDON_ID", "\"org.localcache.temporada\"")
+            buildConfigField("int", "DEFAULT_PORT", "7110")
+            buildConfigField("boolean", "UPDATE_CHECK", "false")
+            buildConfigField("boolean", "ALLOW_TINY_INTERNAL", "false")
+            buildConfigField("long", "INTERNAL_MIN_FREE_BYTES", "${2L * 1024 * 1024 * 1024}L")
+            // Only for testing on an emulator: ./gradlew ... -PemulatorAbi
+            if (project.hasProperty("emulatorAbi")) {
+                ndk {
+                    abiFilters += "x86_64"
+                }
             }
         }
         create("wuplay") {
@@ -101,6 +120,9 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    // The real org.json: android.jar only has stubs on the unit-test classpath.
+    testImplementation("org.json:json:20240303")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("org.nanohttpd:nanohttpd:2.3.1")

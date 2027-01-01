@@ -22,6 +22,25 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/** What [UpstreamFetcher.fetchAll] could not tell through the list it returns. */
+class FetchReport {
+    /** Addons that did not answer the stream request. */
+    @Volatile
+    var failed = 0
+
+    /** Torrent rows left out because torrents are turned off. */
+    val skipped = AtomicInteger()
+    internal val answered = AtomicInteger()
+
+    val torrentsSkipped: Int get() = skipped.get()
+
+    internal fun restart() {
+        answered.set(0)
+        skipped.set(0)
+    }
+}
 
 class UpstreamFetcher(private val context: Context) {
 
@@ -29,7 +48,7 @@ class UpstreamFetcher(private val context: Context) {
 
     fun hasConfiguredUpstreams(): Boolean = AddonConfig.load(context).hasAnyUpstream()
 
-    fun fetchAll(type: String, id: String): List<StreamItem> {
+    fun fetchAll(type: String, id: String, report: FetchReport = FetchReport()): List<StreamItem> {
         // Torrent rows are filtered at parse time, so the toggle has to be part of the key or
         // flipping it would keep serving the previous answer until the cache expires.
         val cacheKey = "$type/$id" + if (Prefs.allowTorrents(context)) "+torrents" else ""
@@ -57,7 +76,7 @@ class UpstreamFetcher(private val context: Context) {
         val results = runBlocking(Dispatchers.IO) {
             when {
                 cfg.isCompleteResults() ->
-                    fetchComplete(clientFor(timeoutS), upstreams, type, id, enabled)
+                    fetchComplete(clientFor(timeoutS), upstreams, type, id, enabled, report)
                 cfg.isFastestResults() -> {
                     val quick = fetchFastest(
                         clientFor(timeoutS),
@@ -67,6 +86,7 @@ class UpstreamFetcher(private val context: Context) {
                         enabled,
                         cfg.streamQuality,
                         timeoutS * 1000L,
+                        report,
                     )
                     if (quick.isNotEmpty()) {
                         quick
@@ -77,6 +97,7 @@ class UpstreamFetcher(private val context: Context) {
                             TAG,
                             "fastest: no debrid-cached stream — falling back to fast (${fastTimeoutS}s)",
                         )
+                        report.restart()
                         fetchFast(
                             clientFor(fastTimeoutS),
                             upstreams,
@@ -84,13 +105,16 @@ class UpstreamFetcher(private val context: Context) {
                             id,
                             enabled,
                             fastTimeoutS * 1000L,
+                            report,
                         )
                     }
                 }
                 else ->
-                    fetchFast(clientFor(timeoutS), upstreams, type, id, enabled, timeoutS * 1000L)
+                    fetchFast(clientFor(timeoutS), upstreams, type, id, enabled, timeoutS * 1000L, report)
             }
         }
+
+        report.failed = upstreams.size - report.answered.get()
 
         Log.i(
             TAG,
@@ -106,10 +130,11 @@ class UpstreamFetcher(private val context: Context) {
         type: String,
         id: String,
         enabled: List<String>,
+        report: FetchReport,
     ): List<StreamItem> = coroutineScope {
         val calls = ConcurrentHashMap<String, Call>()
         upstreams.map { upstream ->
-            async { fetchOne(client, upstream, type, id, enabled, calls) }
+            async { fetchOne(client, upstream, type, id, enabled, calls, report) }
         }.awaitAll().flatten().distinctBy { it.url }
     }
 
@@ -127,6 +152,7 @@ class UpstreamFetcher(private val context: Context) {
         enabled: List<String>,
         quality: String,
         hardTimeoutMs: Long,
+        report: FetchReport,
     ): List<StreamItem> = coroutineScope {
         if (enabled.isEmpty()) {
             Log.w(TAG, "fastest: debrid is required — none selected in settings")
@@ -138,7 +164,7 @@ class UpstreamFetcher(private val context: Context) {
 
         val jobs = upstreams.map { upstream ->
             launch {
-                results.send(upstream.name to fetchOne(client, upstream, type, id, enabled, calls))
+                results.send(upstream.name to fetchOne(client, upstream, type, id, enabled, calls, report))
             }
         }
 
@@ -215,6 +241,7 @@ class UpstreamFetcher(private val context: Context) {
         id: String,
         enabled: List<String>,
         hardTimeoutMs: Long,
+        report: FetchReport,
     ): List<StreamItem> = coroutineScope {
         val calls = ConcurrentHashMap<String, Call>()
         val results = Channel<Pair<String, List<StreamItem>>>(Channel.UNLIMITED)
@@ -222,7 +249,7 @@ class UpstreamFetcher(private val context: Context) {
 
         val jobs = upstreams.map { upstream ->
             launch {
-                results.send(upstream.name to fetchOne(client, upstream, type, id, enabled, calls))
+                results.send(upstream.name to fetchOne(client, upstream, type, id, enabled, calls, report))
             }
         }
 
@@ -297,6 +324,7 @@ class UpstreamFetcher(private val context: Context) {
         id: String,
         enabled: List<String>,
         calls: ConcurrentHashMap<String, Call>,
+        report: FetchReport,
     ): List<StreamItem> {
         val url = "${upstream.baseUrl}/stream/${encode(type)}/${encode(id)}.json"
         val startedAt = System.currentTimeMillis()
@@ -313,7 +341,8 @@ class UpstreamFetcher(private val context: Context) {
                     return emptyList()
                 }
                 val body = response.body?.string() ?: return emptyList()
-                val items = parseStreams(upstream.name, type, id, JSONObject(body))
+                val items = parseStreams(upstream.name, type, id, JSONObject(body), report)
+                report.answered.incrementAndGet()
                 val cachedCount = items.count { DebridRules.isDebridCached(it, enabled) }
                 Log.i(
                     TAG,
@@ -331,7 +360,13 @@ class UpstreamFetcher(private val context: Context) {
 
     private fun elapsed(startedAt: Long) = "${(System.currentTimeMillis() - startedAt) / 1000.0}s"
 
-    private fun parseStreams(source: String, type: String, id: String, data: JSONObject): List<StreamItem> {
+    private fun parseStreams(
+        source: String,
+        type: String,
+        id: String,
+        data: JSONObject,
+        report: FetchReport,
+    ): List<StreamItem> {
         val streams = data.optJSONArray("streams") ?: return emptyList()
         val allowTorrents = Prefs.allowTorrents(context)
         val out = mutableListOf<StreamItem>()
@@ -352,7 +387,10 @@ class UpstreamFetcher(private val context: Context) {
             // A row is either a debrid HTTP link or a torrent. Torrent rows only exist when
             // the viewer turned peer-to-peer on; otherwise Stremio never sees them.
             val magnet = if (isHttp) null else magnetFor(s, playUrl, filename ?: title ?: rawName)
-            if (!isHttp && (magnet == null || !allowTorrents)) continue
+            if (!isHttp && (magnet == null || !allowTorrents)) {
+                if (magnet != null) report.skipped.incrementAndGet()
+                continue
+            }
 
             val url = magnet ?: playUrl
             // Key a torrent off its info hash, not the magnet: the tracker list an addon
