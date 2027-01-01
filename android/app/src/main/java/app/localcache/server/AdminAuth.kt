@@ -64,7 +64,8 @@ class AdminAuth(
         /** What Stremio needs. Everything else, unknown paths included, takes a session. */
         fun isOpen(uri: String): Boolean =
             uri == "/manifest.json" || uri == "/health" ||
-                uri.startsWith("/stream/") || uri.startsWith("/season/") || uri.startsWith("/video/")
+                uri.startsWith("/stream/") || uri.startsWith("/season/") || uri.startsWith("/video/") ||
+                uri.startsWith("/follow/") || uri.startsWith("/unfollow/")
 
         /**
          * Browsers send Origin on every POST, so one that is not this server is another site

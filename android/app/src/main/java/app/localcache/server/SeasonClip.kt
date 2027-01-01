@@ -1,31 +1,48 @@
 package app.localcache.server
 
 import android.content.Context
+import app.localcache.storage.Follows
 import app.localcache.storage.SeasonQueue
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
 import java.io.ByteArrayInputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * `/season/<imdb>/<season>.mp4` — what the "download the season" row plays.
+ * `/season/<imdb>/<season>.mp4`, `/follow/<imdb>.mp4` and `/unfollow/<imdb>.mp4`: what the
+ * rows added under an episode's streams play.
  *
- * Playing it is the request: the job is created (or revived) and the player gets a long
- * static clip. It is long on purpose, so Stremio does not mark the episode as watched or
- * move on to the next one.
+ * Playing one is the request, and the player gets a static clip saying so. It is long on
+ * purpose, so Stremio does not mark the episode as watched or move on to the next one.
  */
 object SeasonClip {
-    private const val ASSET = "season-clip.mp4"
-    private val PATH = Regex("""^/season/(tt\d+)/(\d{1,3})\.mp4$""")
+    private val SEASON = Regex("""^/season/(tt\d+)/(\d{1,3})\.mp4$""")
+    private val FOLLOW = Regex("""^/(follow|unfollow)/(tt\d+)\.mp4$""")
 
-    @Volatile
-    private var cached: ByteArray? = null
+    private val cached = ConcurrentHashMap<String, ByteArray>()
 
     fun serve(context: Context, session: IHTTPSession): Response {
-        val match = PATH.find(session.uri.orEmpty())
-            ?: return NanoHTTPD.newFixedLengthResponse(Response.Status.NOT_FOUND, NanoHTTPD.MIME_PLAINTEXT, "")
-        val bytes = cached ?: context.assets.open(ASSET).use { it.readBytes() }.also { cached = it }
+        val uri = session.uri.orEmpty()
+        val asset: String
+        val request: () -> Unit
+        val season = SEASON.find(uri)
+        val follow = FOLLOW.find(uri)
+        if (season != null) {
+            val (imdb, number) = season.destructured
+            asset = "season-clip.mp4"
+            request = { SeasonQueue.request(context, imdb, number.toInt()) }
+        } else if (follow != null) {
+            val (verb, imdb) = follow.destructured
+            asset = "$verb-clip.mp4"
+            request = {
+                if (verb == "follow") Follows.follow(context, imdb) else Follows.unfollow(context, imdb)
+            }
+        } else {
+            return NanoHTTPD.newFixedLengthResponse(Response.Status.NOT_FOUND, NanoHTTPD.MIME_PLAINTEXT, "")
+        }
+        val bytes = cached.getOrPut(asset) { context.assets.open(asset).use { it.readBytes() } }
         val size = bytes.size.toLong()
         val range = ByteRange.parse(session.headers["range"], size)
         if (range == null) {
@@ -38,10 +55,7 @@ object SeasonClip {
 
         // Only the opening request counts: a player's later seeks must not undo a pause
         // or a cancel made from /settings while the clip is still on screen.
-        if (session.method == Method.GET && range.start == 0L) {
-            val (imdb, season) = match.destructured
-            SeasonQueue.request(context, imdb, season.toInt())
-        }
+        if (session.method == Method.GET && range.start == 0L) request()
 
         return NanoHTTPD.newFixedLengthResponse(
             if (range.partial) Response.Status.PARTIAL_CONTENT else Response.Status.OK,

@@ -46,6 +46,18 @@ object StreamResponseBuilder {
             .put("url", url)
             .put("behaviorHints", JSONObject().put("notWebReady", true))
 
+    /** Follow or stop following a series. No bingeGroup, for the same reason. */
+    fun followRow(followed: Boolean, next: String?, url: String): JSONObject =
+        JSONObject()
+            .put("name", if (followed) "🔕 Stop following" else "🔔 Follow this series")
+            .put(
+                "description",
+                if (followed) next ?: "New episodes download as they come out"
+                else "Download new episodes as they come out",
+            )
+            .put("url", url)
+            .put("behaviorHints", JSONObject().put("notWebReady", true))
+
     fun toJson(
         lanHost: String,
         port: Int,
@@ -57,7 +69,7 @@ object StreamResponseBuilder {
         configured: Boolean = true,
         storageLabel: String = "USB",
         /** Appended after everything else, whether or not there were any picks. */
-        extra: JSONObject? = null,
+        extra: List<JSONObject> = emptyList(),
     ): String {
         val picks = build.picks
         val streams = JSONArray()
@@ -128,7 +140,7 @@ object StreamResponseBuilder {
             }
         }
 
-        extra?.let { streams.put(it) }
+        extra.forEach { streams.put(it) }
         return JSONObject().put("streams", streams).toString()
     }
 }

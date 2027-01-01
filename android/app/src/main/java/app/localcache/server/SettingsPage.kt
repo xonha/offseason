@@ -10,6 +10,8 @@ import app.localcache.storage.CacheRegistry
 import app.localcache.storage.DiskQuota
 import app.localcache.storage.DownloadEngine
 import app.localcache.storage.EpisodeState
+import app.localcache.storage.FollowRules
+import app.localcache.storage.Follows
 import app.localcache.storage.JobState
 import app.localcache.storage.SeasonQueue
 import app.localcache.storage.SeasonRules
@@ -63,6 +65,7 @@ object SettingsPage {
             "seasonResume" -> SeasonQueue.resume(first("job"))
             "seasonRetry" -> SeasonQueue.retry(first("job"))
             "seasonCancel" -> SeasonQueue.cancel(first("job"))
+            "followStop" -> Follows.unfollow(context, first("imdb"))
             "resumeDownloads" -> {
                 messages += DownloadEngine.resumeSelected(context, all("resumeKey"))
             }
@@ -310,6 +313,7 @@ object SettingsPage {
   </div>
 
   ${seasonsSection()}
+  ${followingSection()}
 
   <form method="POST" action="/settings">
     <label>Torrentio manifest.json URL(s)</label>
@@ -541,7 +545,7 @@ object SettingsPage {
             """
             <form method="POST" action="/settings" class="box">
               <input type="hidden" name="job" value="${escape(job.id)}">
-              <b>${escape(job.title.ifBlank { job.imdb })} · Season ${job.season}</b>
+              <b>${escape(job.title.ifBlank { job.imdb })} · Season ${job.season}${if (job.partial) " · new episodes" else ""}</b>
               <div>${escape(SeasonRules.describe(job, job.season))}</div>
               $episodes
               $buttons
@@ -552,6 +556,30 @@ object SettingsPage {
         <h2>Seasons</h2>
         <p class="hint">Cancel keeps the downloaded episodes and discards unfinished ones.
           <a href="/settings">Refresh</a></p>
+        $boxes
+        """.trimIndent()
+    }
+
+    private fun followingSection(): String {
+        val follows = Follows.all()
+        if (follows.isEmpty()) return ""
+        val boxes = follows.joinToString("\n") { follow ->
+            val next = follow.next?.let { FollowRules.describeNext(it) } ?: "Next episode: not announced yet"
+            val check = follow.error
+                ?: if (follow.checkedAt > 0) "Last check: ${FollowRules.time(follow.checkedAt)}" else "Checking…"
+            """
+            <form method="POST" action="/settings" class="box">
+              <input type="hidden" name="imdb" value="${escape(follow.imdb)}">
+              <b>${escape(follow.title.ifBlank { follow.imdb })}</b>
+              <div>${escape(next)}</div>
+              <div class="hint">${escape(check)}</div>
+              <button type="submit" class="action danger" name="action" value="followStop">Stop following</button>
+            </form>
+            """.trimIndent()
+        }
+        return """
+        <h2>Following</h2>
+        <p class="hint">New episodes download as they come out. Stopping keeps what is already queued or on the drive.</p>
         $boxes
         """.trimIndent()
     }

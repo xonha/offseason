@@ -128,19 +128,36 @@ object SeasonQueue {
     fun hasPendingWork(): Boolean = snapshot().any { it.runnable }
 
     /** True while some job can move without anyone touching the TV. */
-    fun needsAwake(): Boolean =
-        snapshot().any { it.runnable && !(it.state == JobState.WAITING && it.reason in STUCK) }
+    fun needsAwake(): Boolean {
+        val now = System.currentTimeMillis()
+        return snapshot().any {
+            it.runnable && SeasonRules.hasReady(it, now) &&
+                !(it.state == JobState.WAITING && it.reason in STUCK)
+        }
+    }
+
+    /** The next time a followed episode without a source is worth asking about. */
+    fun nextRetryAt(now: Long): Long? = snapshot()
+        .filter { it.state != JobState.PAUSED }
+        .flatMap { it.episodes }
+        .filter { it.state == EpisodeState.PENDING }
+        .mapNotNull { it.nextTryAt?.takeIf { at -> at > now } }
+        .minOrNull()
 
     /** True when an unfinished season job covers this `tt…:season:episode`. */
     fun ownsEpisode(episodeId: String): Boolean {
         val parts = episodeId.split(":")
         if (parts.size < 3) return false
         val season = parts[1].toIntOrNull() ?: return false
-        return job(parts[0], season)?.let { !it.finished } == true
+        // A partial job only covers the episodes it holds.
+        return job(parts[0], season)?.let {
+            !it.finished && (!it.partial || it.episode(episodeId) != null)
+        } == true
     }
 
     fun notificationLine(): String? {
-        val job = snapshot().firstOrNull { it.runnable } ?: return null
+        val now = System.currentTimeMillis()
+        val job = snapshot().firstOrNull { it.runnable && SeasonRules.hasReady(it, now) } ?: return null
         val count = if (job.listed) "${job.done}/${job.episodes.size}" else "…"
         val waiting = if (job.state == JobState.WAITING) " · waiting: ${job.reason}" else ""
         return "Season ${job.season}: $count$waiting"
@@ -168,6 +185,22 @@ object SeasonQueue {
         kick()
     }
 
+    /** New episodes of a followed series. False when there is no drive to put them on. */
+    fun addFollowed(context: Context, imdb: String, title: String, releases: List<Release>): Boolean {
+        load(context)
+        val dir = Prefs.cacheDirPath(context) ?: return false
+        synchronized(lock) {
+            releases.groupBy { it.no.season }.forEach { (season, episodes) ->
+                val id = SeasonRules.jobId(imdb, season)
+                val existing = jobs.firstOrNull { it.id == id }
+                val updated = SeasonRules.followed(existing, imdb, season, dir, title, episodes)
+                if (updated != existing) commit(jobs.filter { it.id != id } + updated)
+            }
+        }
+        kick()
+        return true
+    }
+
     fun pause(jobId: String) {
         change(jobId) { SeasonRules.paused(it, "by you") }
         DownloadEngine.stopSeasonRun("season paused") { key -> owns(jobId, key) }
@@ -193,6 +226,8 @@ object SeasonQueue {
             commit(jobs - found)
             found
         }
+        // Following must not queue again what was just cancelled.
+        Follows.handled(job.imdb, job.episodes.map { EpisodeNo(job.season, it.number) })
         val keys = job.episodes.filter { it.state != EpisodeState.DONE }.mapNotNull { it.cacheKey }.toSet()
         DownloadEngine.stopSeasonRun("season cancelled") { it in keys }
         keys.forEach { discardPartial(job.dir, it) }
@@ -311,7 +346,9 @@ object SeasonQueue {
         if (SystemClock.uptimeMillis() < holdUntil) return
         for (jobId in snapshot().filter { it.runnable }.map { it.id }) {
             while (true) {
-                val job = find(jobId)?.takeIf { it.runnable } ?: break
+                val job = find(jobId)
+                    ?.takeIf { it.runnable && SeasonRules.hasReady(it, System.currentTimeMillis()) }
+                    ?: break
                 val blocked = blockedReason(context, job)
                 if (blocked != null) {
                     change(jobId) { SeasonRules.waiting(it, blocked) }
@@ -450,6 +487,7 @@ object SeasonQueue {
             )
             if (offline != null || why.requestFailed) holdUntil = SystemClock.uptimeMillis() + RETRY_MS
             change(job.id) { SeasonRules.noSource(it, episode.id, why) }
+            if (find(job.id)?.episode(episode.id)?.nextTryAt != null) Follows.schedule(context)
             return null
         }
         val cfg = AddonConfig.load(context)

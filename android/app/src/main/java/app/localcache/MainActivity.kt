@@ -20,6 +20,7 @@ import app.localcache.server.RequestLog
 import app.localcache.server.ServerManager
 import app.localcache.storage.DiskQuota
 import app.localcache.storage.DownloadEngine
+import app.localcache.storage.Follows
 import app.localcache.storage.SeasonQueue
 import app.localcache.storage.StorageMode
 import app.localcache.storage.UsbDriveDetector
@@ -113,7 +114,8 @@ class MainActivity : AppCompatActivity() {
         refreshUi()
         checkForUpdate()
         // Reopening the app after it was killed picks the season download back up.
-        if (!serverRunning && !Prefs.stoppedByUser(this) && SeasonQueue.hasPendingWork() &&
+        if (!serverRunning && !Prefs.stoppedByUser(this) &&
+            (SeasonQueue.hasPendingWork() || Follows.all().isNotEmpty()) &&
             StorageMode.isReady(this)
         ) {
             startLocalServer()

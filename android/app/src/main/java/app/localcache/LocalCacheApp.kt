@@ -3,6 +3,7 @@ package app.localcache
 import android.app.Application
 import android.os.SystemClock
 import android.util.Log
+import app.localcache.storage.Follows
 import app.localcache.storage.SeasonQueue
 import app.localcache.storage.StorageMode
 import app.localcache.storage.UsbDriveDetector
@@ -14,6 +15,7 @@ class LocalCacheApp : Application() {
         instance = this
         healCachePath()
         SeasonQueue.load(this)
+        Follows.load(this)
     }
 
     /**

@@ -12,6 +12,8 @@ import app.localcache.model.StreamPick
 import app.localcache.storage.CacheRegistry
 import app.localcache.storage.DiskQuota
 import app.localcache.storage.DownloadEngine
+import app.localcache.storage.FollowRules
+import app.localcache.storage.Follows
 import app.localcache.storage.LocalLibrary
 import app.localcache.storage.PlaybackStatus
 import app.localcache.storage.SeasonQueue
@@ -57,6 +59,8 @@ class LocalHttpServer(
         runCatching { DiskQuota.trim(appContext) }
         runCatching { SeasonQueue.start(appContext) }
             .onFailure { Log.e(TAG, "season queue did not start", it) }
+        runCatching { Follows.checkSoon(appContext) }
+            .onFailure { Log.e(TAG, "could not check followed series", it) }
     }
 
     override fun stop() {
@@ -348,13 +352,14 @@ class LocalHttpServer(
                     enabledDebrid = cfg.debridServices,
                     configured = cfg.hasAnyUpstream(),
                     storageLabel = storageLabel,
-                    extra = seasonRow(type, id, cfg, videoHost),
+                    extra = seasonRows(type, id, cfg, videoHost),
                 )
                 Log.i(TAG, "stream response bytes=${json.length} videoHost=$videoHost sample=${json.take(180)}")
                 return jsonResponse(Response.Status.OK, json)
             }
 
-            uri.startsWith("/season/") -> return SeasonClip.serve(appContext, session)
+            uri.startsWith("/season/") || uri.startsWith("/follow/") || uri.startsWith("/unfollow/") ->
+                return SeasonClip.serve(appContext, session)
 
             uri.startsWith("/video/") -> {
                 val cacheKey = URLDecoder.decode(uri.removePrefix("/video/"), "UTF-8")
@@ -365,21 +370,32 @@ class LocalHttpServer(
         return jsonResponse(Response.Status.NOT_FOUND, """{"error":"Not found"}""")
     }
 
-    /** "Download the whole season", offered under the episode's ordinary streams. */
-    private fun seasonRow(
+    /** "Download the whole season" and "Follow", offered under the episode's ordinary streams. */
+    private fun seasonRows(
         type: String,
         id: String,
         cfg: AddonConfig.Snapshot,
         videoHost: String,
-    ): JSONObject? {
-        if (type != "series" || !cfg.hasAnyUpstream() || Prefs.cacheDirPath(appContext) == null) return null
-        val match = EPISODE_ID.find(id) ?: return null
+    ): List<JSONObject> {
+        if (type != "series" || !cfg.hasAnyUpstream() || Prefs.cacheDirPath(appContext) == null) return emptyList()
+        val match = EPISODE_ID.find(id) ?: return emptyList()
         val (imdb, seasonText) = match.destructured
         val season = seasonText.toInt()
-        return StreamResponseBuilder.seasonRow(
-            season = season,
-            description = SeasonRules.describe(SeasonQueue.job(imdb, season), season),
-            url = "http://$videoHost:$listeningPort/season/$imdb/$season.mp4",
+        val base = "http://$videoHost:$listeningPort"
+        // A finished partial job says nothing about the whole season.
+        val job = SeasonQueue.job(imdb, season)?.takeUnless { it.partial && it.finished }
+        val follow = Follows.get(imdb)
+        return listOf(
+            StreamResponseBuilder.seasonRow(
+                season = season,
+                description = SeasonRules.describe(job, season),
+                url = "$base/season/$imdb/$season.mp4",
+            ),
+            StreamResponseBuilder.followRow(
+                followed = follow != null,
+                next = follow?.next?.let { FollowRules.describeNext(it) },
+                url = "$base/${if (follow == null) "follow" else "unfollow"}/$imdb.mp4",
+            ),
         )
     }
 

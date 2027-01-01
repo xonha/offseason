@@ -74,7 +74,10 @@ class RoundTwoTest {
 
     @Test
     fun onlyWhatStremioNeedsIsOpen() {
-        listOf("/manifest.json", "/health", "/stream/series/tt1:1:1.json", "/season/tt1/1.mp4", "/video/abc")
+        listOf(
+            "/manifest.json", "/health", "/stream/series/tt1:1:1.json", "/season/tt1/1.mp4", "/video/abc",
+            "/follow/tt1.mp4", "/unfollow/tt1.mp4",
+        )
             .forEach { assertTrue(it, AdminAuth.isOpen(it)) }
         listOf(
             "/", "/settings", "/settings/", "/logs", "/logs/", "/logs.txt", "/status", "/cache",

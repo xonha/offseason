@@ -39,6 +39,10 @@ data class SeasonEpisode(
     val error: String? = null,
     /** Identities of sources whose file the drive cannot hold. They are not failures. */
     val tooLarge: List<String> = emptyList(),
+    /** Release time, set only on episodes queued by following the series. */
+    val releasedAt: Long? = null,
+    /** Wall clock time before which there is no point asking for a source again. */
+    val nextTryAt: Long? = null,
 )
 
 /** Why there is no source to start for an episode right now. */
@@ -67,6 +71,8 @@ data class SeasonJob(
     val episodes: List<SeasonEpisode> = emptyList(),
     /** Info hash of the last episode that downloaded, to stay on the same season pack. */
     val infoHash: String? = null,
+    /** Created by following: holds only new episodes until the whole season is asked for. */
+    val partial: Boolean = false,
 ) {
     val id: String get() = SeasonRules.jobId(imdb, season)
     val done: Int get() = episodes.count { it.state == EpisodeState.DONE }
@@ -88,6 +94,12 @@ object SeasonRules {
     const val ADDON_FAILED = "an add-on did not answer, retrying"
     const val TORRENTS_OFF = "torrents are turned off in settings"
     const val ALL_TOO_LARGE = "every source is over 4 GB and the drive is FAT32"
+    const val NO_SOURCE_YET = "no source yet"
+
+    private const val HOUR_MS = 60 * 60_000L
+    private const val FAST_RETRY_UNTIL_MS = 48 * HOUR_MS
+    private const val SLOW_RETRY_MS = 6 * HOUR_MS
+    private const val GIVE_UP_AFTER_MS = 14 * 24 * HOUR_MS
 
     fun jobId(imdb: String, season: Int): String = "$imdb:$season"
 
@@ -114,13 +126,73 @@ object SeasonRules {
         )
     }
 
-    /** Lowest numbered unfinished episode, so a preempted one is picked up again first. */
-    fun next(job: SeasonJob): SeasonEpisode? = job.episodes.firstOrNull {
-        it.state == EpisodeState.PENDING || it.state == EpisodeState.DOWNLOADING
+    /**
+     * Adds episodes released since the series was followed. Returns [existing] itself when it
+     * already has all of them, whatever their state: a deleted one stays deleted.
+     */
+    fun followed(
+        existing: SeasonJob?,
+        imdb: String,
+        season: Int,
+        dir: String,
+        title: String,
+        releases: List<Release>,
+    ): SeasonJob {
+        val episodes = releases.map {
+            val number = it.no.episode
+            SeasonEpisode("$imdb:$season:$number", number, releasedAt = it.atMs)
+        }
+        if (existing == null || (existing.finished && existing.dir != dir)) {
+            return SeasonJob(
+                imdb = imdb,
+                season = season,
+                dir = dir,
+                title = title,
+                listed = true,
+                episodes = episodes.sortedBy { it.number },
+                partial = true,
+            )
+        }
+        val added = episodes.filter { existing.episode(it.id) == null }
+        if (added.isEmpty()) return existing
+        val paused = existing.state == JobState.PAUSED
+        return existing.copy(
+            title = existing.title.ifBlank { title },
+            episodes = (existing.episodes + added).sortedBy { it.number },
+            state = if (paused) JobState.PAUSED else JobState.ACTIVE,
+            reason = if (paused) existing.reason else null,
+        )
+    }
+
+    /** Whether [episode] can be worked on at [now]. */
+    private fun ready(episode: SeasonEpisode, now: Long): Boolean = when (episode.state) {
+        EpisodeState.DOWNLOADING -> true
+        // A next try further off than any schedule means the clock went backwards.
+        EpisodeState.PENDING -> episode.nextTryAt.let { it == null || it <= now || it - now > SLOW_RETRY_MS }
+        else -> false
+    }
+
+    /** False when a job is only waiting for a source to show up, or has nothing left. */
+    fun hasReady(job: SeasonJob, now: Long): Boolean = !job.listed || job.episodes.any { ready(it, now) }
+
+    /** Lowest numbered episode to work on, so a preempted one is picked up again first. */
+    fun next(job: SeasonJob, now: Long = System.currentTimeMillis()): SeasonEpisode? =
+        job.episodes.firstOrNull { ready(it, now) }
+
+    /** When to ask again for a followed episode nobody has yet; null to give it up. */
+    fun retryAt(releasedAt: Long, now: Long): Long? {
+        val age = now - releasedAt
+        return when {
+            age < FAST_RETRY_UNTIL_MS -> now + HOUR_MS
+            age < GIVE_UP_AFTER_MS -> now + SLOW_RETRY_MS
+            else -> null
+        }
     }
 
     fun started(job: SeasonJob, episodeId: String, cacheKey: String): SeasonJob =
-        job.update(episodeId) { it.copy(state = EpisodeState.DOWNLOADING, cacheKey = cacheKey, error = null) }
+        job.update(episodeId) {
+            it.copy(state = EpisodeState.DOWNLOADING, cacheKey = cacheKey, error = null, nextTryAt = null)
+        }
             .copy(state = JobState.ACTIVE, reason = null)
 
     fun succeeded(job: SeasonJob, episodeId: String, cacheKey: String, infoHash: String?): SeasonJob =
@@ -155,13 +227,31 @@ object SeasonRules {
         }
 
     /** Waits when asking again can help; otherwise gives the episode up. */
-    fun noSource(job: SeasonJob, episodeId: String, why: NoSource): SeasonJob = when {
+    fun noSource(
+        job: SeasonJob,
+        episodeId: String,
+        why: NoSource,
+        now: Long = System.currentTimeMillis(),
+    ): SeasonJob = when {
         why.offline != null -> waiting(job, why.offline)
         why.requestFailed -> waiting(job, ADDON_FAILED)
         why.torrentsOnly -> waiting(job, TORRENTS_OFF)
         why.allTooLarge -> noCandidates(job, episodeId, ALL_TOO_LARGE, replace = true)
-        why.empty -> noCandidates(job, episodeId, "no sources found")
+        why.empty -> nothingListed(job, episodeId, now)
         else -> noCandidates(job, episodeId, "no usable source (torrents turned off?)")
+    }
+
+    /** A followed episode may simply be too new: leave it in line and ask again later. */
+    private fun nothingListed(job: SeasonJob, episodeId: String, now: Long): SeasonJob {
+        val retry = job.episode(episodeId)?.releasedAt?.let { retryAt(it, now) }
+            ?: return noCandidates(job, episodeId, "no sources found")
+        val paused = job.state == JobState.PAUSED
+        return job.update(episodeId) {
+            it.copy(state = EpisodeState.PENDING, cacheKey = null, error = NO_SOURCE_YET, nextTryAt = retry)
+        }.copy(
+            state = if (paused) JobState.PAUSED else JobState.ACTIVE,
+            reason = if (paused) job.reason else null,
+        )
     }
 
     /** The viewer played something else. The partial stays and the episode goes back in line. */
@@ -189,7 +279,8 @@ object SeasonRules {
     fun retried(job: SeasonJob): SeasonJob = job.copy(
         state = JobState.ACTIVE,
         reason = null,
-        listed = false,
+        // A partial job keeps to its own episodes: listing it would fetch the backlog.
+        listed = job.partial,
         episodes = job.episodes.map {
             if (it.state == EpisodeState.FAILED || it.state == EpisodeState.REMOVED) {
                 it.copy(
@@ -198,15 +289,17 @@ object SeasonRules {
                     tooLarge = emptyList(),
                     error = null,
                     cacheKey = null,
+                    nextTryAt = null,
                 )
             } else {
-                it
+                it.copy(nextTryAt = null)
             }
         },
     )
 
     /** What asking for the season again from the player means for an existing job. */
     fun requestedAgain(job: SeasonJob): SeasonJob = when {
+        job.partial -> retried(job.copy(partial = false))
         job.finished -> retried(job)
         job.state == JobState.PAUSED -> if (job.failed > 0) retried(job) else resumed(job)
         else -> job
@@ -223,6 +316,9 @@ object SeasonRules {
             job.state == JobState.PAUSED -> "Paused: ${job.reason ?: "by you"} · $count$failures"
             job.state == JobState.WAITING -> "Waiting: ${job.reason ?: "…"} · $count$failures"
             !job.listed -> "Preparing the episode list…"
+            job.episodes.none { it.state == EpisodeState.DOWNLOADING } &&
+                job.episodes.filter { it.state == EpisodeState.PENDING }.all { it.nextTryAt != null } ->
+                "Waiting: $NO_SOURCE_YET · $count$failures"
             else -> "Downloading $count$failures"
         }
     }
@@ -263,6 +359,7 @@ class SeasonStore(private val file: File) {
         .put("reason", job.reason ?: "")
         .put("listed", job.listed)
         .put("infoHash", job.infoHash ?: "")
+        .put("partial", job.partial)
         .put(
             "episodes",
             JSONArray(
@@ -275,6 +372,8 @@ class SeasonStore(private val file: File) {
                         .put("tried", JSONArray(e.tried))
                         .put("tooLarge", JSONArray(e.tooLarge))
                         .put("error", e.error ?: "")
+                        .put("releasedAt", e.releasedAt ?: 0L)
+                        .put("nextTryAt", e.nextTryAt ?: 0L)
                 },
             ),
         )
@@ -290,6 +389,7 @@ class SeasonStore(private val file: File) {
             reason = o.optString("reason").ifBlank { null },
             listed = o.optBoolean("listed"),
             infoHash = o.optString("infoHash").ifBlank { null },
+            partial = o.optBoolean("partial"),
             episodes = (0 until episodes.length()).map { i ->
                 val e = episodes.getJSONObject(i)
                 fun strings(name: String): List<String> =
@@ -304,6 +404,8 @@ class SeasonStore(private val file: File) {
                     tried = strings("tried"),
                     tooLarge = strings("tooLarge"),
                     error = e.optString("error").ifBlank { null },
+                    releasedAt = e.optLong("releasedAt").takeIf { it > 0 },
+                    nextTryAt = e.optLong("nextTryAt").takeIf { it > 0 },
                 )
             },
         )

@@ -46,6 +46,10 @@
             android:foregroundServiceType="dataSync" />
 
         <receiver
+            android:name=".FollowReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".BootReceiver"
             android:exported="false">
             <intent-filter android:priority="999">
