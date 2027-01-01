@@ -21,6 +21,9 @@ object PowerWatch {
     @Volatile
     private var networkLosses = 0
 
+    @Volatile
+    private var driveDrops = 0
+
     private var sleptSeen = -1L
     private var receiver: BroadcastReceiver? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
@@ -28,7 +31,13 @@ object PowerWatch {
     /** Total time suspended since boot: `uptimeMillis` stops then, `elapsedRealtime` does not. */
     private fun sleptMs(): Long = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis()
 
-    fun mark(): Mark = Mark(sleptMs(), networkLosses)
+    fun mark(): Mark = Mark(sleptMs(), networkLosses, driveDrops)
+
+    @Synchronized
+    fun driveDropped() {
+        driveDrops++
+        Log.i(TAG, "drive lost during a download")
+    }
 
     @Synchronized
     fun checkSuspend() {

@@ -303,12 +303,24 @@ object SeasonQueue {
     }
 
     /** A download started by this queue ended on its own. */
-    fun onRunEnded(entry: CacheEntry, completed: Boolean, noSpace: Boolean, tooLarge: Boolean) {
+    fun onRunEnded(
+        entry: CacheEntry,
+        completed: Boolean,
+        noSpace: Boolean,
+        tooLarge: Boolean,
+        driveLost: Boolean,
+    ) {
         val context = appContext ?: return
         val (job, episode) = owner(entry.cacheKey) ?: return
         if (completed) {
             val hash = SeasonSources.infoHash(LocalLibrary.toStreamItem(entry))
             change(job.id) { SeasonRules.succeeded(it, episode.id, entry.cacheKey, hash) }
+            return
+        }
+        // Decided here, not from runMark: asking around takes long enough for it to be reset.
+        if (driveLost) {
+            holdUntil = SystemClock.uptimeMillis() + RETRY_MS
+            change(job.id) { SeasonRules.waiting(it, Conditions.DRIVE_DROPPED) }
             return
         }
         if (noSpace) {
@@ -391,11 +403,7 @@ object SeasonQueue {
 
     private fun interruption(): String? {
         PowerWatch.checkSuspend()
-        return if (Conditions.interrupted(runMark, PowerWatch.mark())) {
-            "the TV slept or the network dropped, retrying"
-        } else {
-            null
-        }
+        return Conditions.interruption(runMark, PowerWatch.mark())
     }
 
     /** A connected TV can still be offline: ask whether any configured addon answers at all. */

@@ -4,18 +4,22 @@ import android.content.Context
 import android.util.Log
 import app.offseason.Prefs
 import app.offseason.DiagLog
+import app.offseason.PowerWatch
 import app.offseason.panel.FileData
 import app.offseason.server.UpstreamProxy
 import app.offseason.torrent.TorrentEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -29,6 +33,8 @@ object DownloadEngine {
 
     /** Get something on disk fast so playback can begin, before favouring big writes. */
     private const val FIRST_FLUSH_BYTES = 512 * 1024L
+
+    private const val DRIVE_LOST = "the drive disconnected — partial file kept"
 
     private val client = OkHttpClient.Builder()
         .followRedirects(true)
@@ -70,6 +76,19 @@ object DownloadEngine {
 
         @Volatile
         var call: Call? = null
+
+        /** The drive went away under this run: it must end, and what it holds is rechecked. */
+        @Volatile
+        var driveLost = false
+            private set
+
+        @Synchronized
+        fun loseDrive() {
+            if (driveLost) return
+            driveLost = true
+            PowerWatch.driveDropped()
+            runCatching { call?.cancel() }
+        }
 
         fun stop() {
             cancelled = true
@@ -158,14 +177,29 @@ object DownloadEngine {
         )
 
         activeJob = CoroutineScope(Dispatchers.IO).launch {
+            var guard: DriveGuard? = null
+            var watch: Job? = null
             try {
                 // Let the old connection finish tearing down before touching the drive.
                 previous?.join()
 
                 if (run.cancelled) return@launch
 
+                guard = target.final.parentFile?.let { root ->
+                    // Also true after the process was killed, which forgets the flag.
+                    if (!entry.isTorrent && DriveGuard.leftBehind(root, run.cacheKey)) entry.unsafeTail = true
+                    DriveGuard.open(root, run.cacheKey)
+                }
+                // On its own thread: a sync on a slow stick can take a while.
+                watch = guard?.let { open ->
+                    launch {
+                        while (open.check()) delay(DriveGuard.CHECK_MS)
+                        run.loseDrive()
+                    }
+                }
+
                 if (entry.isTorrent) {
-                    downloadTorrent(ctx, entry, target, run)
+                    downloadTorrent(ctx, entry, target, run, guard)
                     return@launch
                 }
 
@@ -189,8 +223,13 @@ object DownloadEngine {
                 // stays self-describing even if the app or the upstream disappears.
                 LocalLibrary.writeMeta(entry)
 
-                download(entry, target, budget, limit, run)
+                download(entry, target, budget, limit, run, guard)
             } finally {
+                watch?.cancel()
+                // One last look: the run may have failed before the next periodic check.
+                if (entry.status != "complete" && guard?.check() == false) run.loseDrive()
+                if (run.driveLost && entry.status != "complete") onDriveLost(entry, run)
+                guard?.close(keep = !entry.isTorrent && entry.status != "complete" && entry.unsafeTail)
                 val finishedOk = synchronized(lock) {
                     if (activeRun === run) {
                         activeRun = null
@@ -203,13 +242,44 @@ object DownloadEngine {
                     AutoNextEpisode.onDownloadComplete(ctx, entry)
                 }
                 if (run.season && !run.cancelled) {
-                    SeasonQueue.onRunEnded(entry, finishedOk, run.noSpace, run.tooLarge)
+                    SeasonQueue.onRunEnded(entry, finishedOk, run.noSpace, run.tooLarge, run.driveLost)
                 }
-                if (finishedOk || (!run.cancelled && entry.status == "error")) {
+                if (run.driveLost && !run.cancelled) {
+                    // Starting the next one now would only fail on the same drive.
+                    pauseQueued()
+                } else if (finishedOk || (!run.cancelled && entry.status == "error")) {
                     startNextQueued(ctx)
                 }
                 SeasonQueue.kick()
             }
+        }
+    }
+
+    private fun onDriveLost(entry: CacheEntry, run: Run) {
+        Log.w(TAG, "$DRIVE_LOST: ${entry.cacheKey}")
+        DiagLog.w("$DRIVE_LOST: ${entry.cacheKey}")
+        entry.bytesPerSec = 0
+        // A drive that is gone reads as full or too small; neither is to be acted on.
+        run.noSpace = false
+        run.tooLarge = false
+        if (entry.isTorrent) {
+            // The next run rechecks the pieces and counts again.
+            entry.downloadedBytes = 0
+            entry.verifiedBytes = 0
+        } else {
+            entry.unsafeTail = true
+        }
+        if (!run.cancelled) {
+            entry.status = "error"
+            entry.lastError = DRIVE_LOST
+        }
+    }
+
+    private fun pauseQueued() {
+        val waiting = synchronized(lock) { resumeQueue.toList().also { resumeQueue.clear() } }
+        waiting.mapNotNull { CacheRegistry.get(it) }.forEach {
+            it.status = "paused"
+            it.lastError = "the drive disconnected"
         }
     }
 
@@ -485,8 +555,24 @@ object DownloadEngine {
         return Target(finalFile, CachePaths.partFile(finalFile))
     }
 
-    private fun download(entry: CacheEntry, target: Target, budgetBytes: Long, limit: Long?, run: Run) {
+    private fun download(
+        entry: CacheEntry,
+        target: Target,
+        budgetBytes: Long,
+        limit: Long?,
+        run: Run,
+        guard: DriveGuard?,
+    ) {
         val partFile = target.part
+        if (entry.unsafeTail) {
+            runCatching { DriveGuard.trimTail(partFile) }
+                .onSuccess { entry.unsafeTail = false }
+                .onFailure {
+                    entry.status = "error"
+                    entry.lastError = "could not reopen the partial file"
+                    return
+                }
+        }
         var downloaded = if (partFile.exists()) partFile.length() else 0L
         entry.downloadedBytes = downloaded
 
@@ -549,6 +635,7 @@ object DownloadEngine {
 
                         while (true) {
                             if (run.cancelled) throw Cancelled()
+                            if (run.driveLost) throw IOException(DRIVE_LOST)
                             val read = input.read(buffer)
                             if (read <= 0) break
                             out.write(buffer, 0, read)
@@ -587,6 +674,12 @@ object DownloadEngine {
                     raw.fd.sync()
                 }
 
+                // Before judging or naming the file: what was written may not be there.
+                if (guard?.check() == false) {
+                    run.loseDrive()
+                    throw IOException(DRIVE_LOST)
+                }
+
                 if (downloaded < MIN_VALID_BYTES) {
                     partFile.delete()
                     throw IllegalStateException("Only $downloaded bytes received")
@@ -623,6 +716,7 @@ object DownloadEngine {
             entry.status = "error"
             entry.lastError = e.message ?: e.javaClass.simpleName
             if (e is OutOfSpace || e.message?.contains("ENOSPC") == true) run.noSpace = true
+            if (DriveGuard.isDriveError(e.message)) run.loseDrive()
             // A file that cannot fit will never finish — reclaim what it took.
             if (e is OutOfSpace) {
                 partFile.delete()
@@ -636,7 +730,13 @@ object DownloadEngine {
      * needs — the real file size is only known once metadata arrives from the swarm, which is
      * why the quota check is handed over as a callback instead of running up front.
      */
-    private fun downloadTorrent(ctx: Context, entry: CacheEntry, target: Target, run: Run) {
+    private fun downloadTorrent(
+        ctx: Context,
+        entry: CacheEntry,
+        target: Target,
+        run: Run,
+        guard: DriveGuard?,
+    ) {
         // Write the sidecar before any bytes land so the drive stays self-describing.
         LocalLibrary.writeMeta(entry)
 
@@ -645,7 +745,8 @@ object DownloadEngine {
             entry = entry,
             partFile = target.part,
             finalFile = target.final,
-            cancelled = { run.cancelled },
+            cancelled = { run.cancelled || run.driveLost },
+            driveThere = { guard?.check() != false },
             onMetadata = { size ->
                 if (Filesystems.tooLarge(size, limit)) {
                     rejectTooLarge(entry, run)
@@ -667,6 +768,8 @@ object DownloadEngine {
             return
         }
 
+        if (DriveGuard.isNoSpace(result.error)) run.noSpace = true
+        if (DriveGuard.isDriveError(result.error)) run.loseDrive()
         entry.status = "error"
         entry.lastError = result.error ?: entry.lastError ?: "Torrent download failed"
         Log.e(TAG, "torrent failed ${entry.cacheKey}: ${entry.lastError}")

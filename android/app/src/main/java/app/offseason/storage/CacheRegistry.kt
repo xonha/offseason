@@ -37,6 +37,8 @@ data class CacheEntry(
     val isTorrent: Boolean = false,
     /** Which file inside the torrent the addon pointed at, when it said. */
     val fileIndex: Int? = null,
+    /** The drive dropped while this was being written: its end is not to be trusted. */
+    var unsafeTail: Boolean = false,
 )
 
 object CacheRegistry {

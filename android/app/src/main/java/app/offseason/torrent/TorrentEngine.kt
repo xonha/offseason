@@ -21,6 +21,7 @@ import org.libtorrent4j.alerts.AlertType
 import org.libtorrent4j.swig.settings_pack
 import org.libtorrent4j.swig.status_flags_t
 import java.io.File
+import java.io.RandomAccessFile
 
 /**
  * BitTorrent side of the cache, used when a stream is a magnet instead of a debrid HTTP link.
@@ -247,6 +248,7 @@ object TorrentEngine {
      * Blocks until the file is complete, cancelled, or judged dead. [onMetadata] is called once
      * the real file size is known and must return false to abort (for example: no room on disk).
      * Nothing is requested from peers until [onMetadata] has accepted and the file has its name.
+     * [driveThere] is asked once the data is flushed, before the file is called complete.
      */
     fun download(
         entry: CacheEntry,
@@ -254,6 +256,7 @@ object TorrentEngine {
         finalFile: File,
         cancelled: () -> Boolean,
         onMetadata: (totalBytes: Long) -> Boolean,
+        driveThere: () -> Boolean = { true },
     ): Result {
         val manager = ensureSession()
             ?: return Result(false, "Torrent engine unavailable: ${loadError ?: "native library not loaded"}")
@@ -416,6 +419,9 @@ object TorrentEngine {
             if (written == null) {
                 return Result(false, "Torrent finished but the video file was not on disk")
             }
+            // libtorrent does not sync, and pieces lost in a drop must not pass for a movie.
+            RandomAccessFile(written, "rw").use { it.fd.sync() }
+            if (!driveThere()) return Result(false, "The drive disconnected")
             if (!renameWhenReleased(written, finalFile)) {
                 return Result(false, "Could not rename the finished torrent file")
             }
@@ -525,6 +531,9 @@ object TorrentEngine {
             if (!handle.isValid) return Result(false, "Torrent was removed from the session")
 
             val status = runCatching { handle.status(status_flags_t.all()) }.getOrNull()
+            // Set by libtorrent when it cannot read or write the file; it pauses and stays so.
+            val error = runCatching { status?.errorCode()?.takeIf { it.isError }?.message }.getOrNull()
+            if (error != null) return Result(false, "Torrent error: $error")
             val haveCopy = copyHaveBits(status?.pieces(), lastPiece)
             if (haveCopy != null) {
                 while (cursor <= lastPiece && cursor < haveCopy.size && haveCopy[cursor]) cursor++
