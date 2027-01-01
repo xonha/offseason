@@ -1242,6 +1242,12 @@ a {
   letter-spacing: -0.02em;
   line-height: 1;
 }
+/* The figure's spacing is in its own, much larger, em. */
+.storage-figure .small {
+  letter-spacing: normal;
+  font-weight: 500;
+}
+
 .file-list {
   margin: 0;
   padding: 0;
