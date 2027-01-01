@@ -6,9 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import app.offseason.CacheForegroundService
 import app.offseason.FollowReceiver
+import app.offseason.PowerWatch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -23,6 +27,9 @@ object Follows {
     private const val NETWORK_WAIT_MS = 15_000L
     private const val CHECK_BUDGET_MS = 20_000L
     private const val WAKE_LOCK_MS = 2 * 60_000L
+
+    private const val TCL_WAKE_TAG = "PowerOnTime"
+    private var tclWake: AlarmManager.OnAlarmListener? = null
 
     private val client = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
 
@@ -64,7 +71,7 @@ object Follows {
     fun check(context: Context) {
         load(context)
         val wake = context.getSystemService(PowerManager::class.java)
-            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Offseason::follow")
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "${CacheForegroundService.WAKE_LOCK_TAG}::follow")
         try {
             wake?.acquire(WAKE_LOCK_MS)
             if (all().isNotEmpty()) {
@@ -100,7 +107,29 @@ object Follows {
             val now = System.currentTimeMillis()
             val at = FollowRules.nextWake(all(), SeasonQueue.nextRetryAt(now), now)
             if (at == null) alarms.cancel(intent) else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+            scheduleTclWake(context.applicationContext, alarms, at)
         }.onFailure { Log.e(TAG, "could not set the alarm", it) }
+    }
+
+    /**
+     * TCL TVs turn app alarms into ones that do not wake the TV, except for a listener with this
+     * tag. A listener only works while the process lives, so the broadcast alarm stays as well.
+     */
+    @Synchronized
+    private fun scheduleTclWake(app: Context, alarms: AlarmManager, at: Long?) {
+        tclWake?.let(alarms::cancel)
+        tclWake = null
+        if (at == null) return
+        val listener = AlarmManager.OnAlarmListener {
+            Log.i(PowerWatch.TAG, "follow alarm")
+            // Times out by itself: covers the check and the time the service needs to see new work.
+            app.getSystemService(PowerManager::class.java)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "${CacheForegroundService.WAKE_LOCK_TAG}::alarm")
+                ?.acquire(WAKE_LOCK_MS)
+            checkSoon(app)
+        }
+        alarms.setExact(AlarmManager.RTC_WAKEUP, at, TCL_WAKE_TAG, listener, Handler(Looper.getMainLooper()))
+        tclWake = listener
     }
 
     private fun awaitNetwork(context: Context) {

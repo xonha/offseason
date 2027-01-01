@@ -162,7 +162,7 @@ class CacheForegroundService : Service() {
 
     private fun newWakeLock(): PowerManager.WakeLock? =
         getSystemService(PowerManager::class.java)
-            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Offseason::download")
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$WAKE_LOCK_TAG::download")
             ?.also {
                 it.setReferenceCounted(false)
                 wakeLock = it
@@ -189,6 +189,11 @@ class CacheForegroundService : Service() {
         private const val TAG = "CacheForegroundService"
         private const val CHANNEL_ID = Prefs.FILE
         private const val NOTIFICATION_ID = 1
+        /**
+         * TCL TVs drop every app's wake lock three minutes after the screen goes off, and every
+         * three minutes after that, unless one of the held locks has this text in its tag.
+         */
+        const val WAKE_LOCK_TAG = "TCL-WAKELOCK-Offseason"
         private const val WAKE_LOCK_TIMEOUT_MS = 8L * 60 * 60 * 1000
         private const val WAKE_LOCK_RENEW_MS = 10L * 60 * 1000
 
