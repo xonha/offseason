@@ -4,18 +4,21 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import app.offseason.BuildConfig
+import app.offseason.OffseasonApp
 import app.offseason.Prefs
 import app.offseason.R
 import app.offseason.config.AddonConfig
 import app.offseason.model.StreamItem
 import app.offseason.model.StreamPick
+import app.offseason.panel.AndroidBackend
+import app.offseason.panel.PanelRouter
+import app.offseason.panel.serveHttp
 import app.offseason.storage.CacheRegistry
 import app.offseason.storage.DiskQuota
 import app.offseason.storage.DownloadEngine
 import app.offseason.storage.FollowRules
 import app.offseason.storage.Follows
 import app.offseason.storage.LocalLibrary
-import app.offseason.storage.PlaybackStatus
 import app.offseason.storage.SeasonQueue
 import app.offseason.storage.SeasonRules
 import app.offseason.storage.StorageMode
@@ -71,7 +74,18 @@ class LocalHttpServer(
         }
     }
 
+    private val panel = PanelRouter(
+        auth = auth,
+        pin = { Prefs.adminPin(appContext) },
+        cookieName = SESSION_COOKIE,
+        asset = { name -> appContext.assets.open("panel/$name").use { it.readBytes() } },
+        backend = AndroidBackend(appContext, (appContext as OffseasonApp).seriesCatalog),
+    )
+
     override fun serve(session: IHTTPSession): Response {
+        if (panel.handles(session.uri ?: "/")) {
+            return panel.serveHttp(session) { Log.e(TAG, "request failed: ${session.method} ${session.uri}", it) }
+        }
         val open = AdminAuth.isOpen(session.uri ?: "/")
         val response = try {
             refuse(session) ?: handle(session)
@@ -94,43 +108,14 @@ class LocalHttpServer(
         ) {
             return closing(jsonResponse(Response.Status.FORBIDDEN, """{"error":"cross-origin request refused"}"""))
         }
-        if (uri == "/login" || AdminAuth.isOpen(uri)) return null
+        if (AdminAuth.isOpen(uri)) return null
         if (auth.isValid(AdminAuth.cookie(session.headers["cookie"], SESSION_COOKIE))) return null
-        val page = uri.removeSuffix("/") == "/settings" || uri.removeSuffix("/") == "/logs"
-        val refusal = if (page) {
-            LoginPage.render(Response.Status.UNAUTHORIZED, AdminAuth.landing(uri.removeSuffix("/")))
-        } else {
-            jsonResponse(Response.Status.UNAUTHORIZED, """{"error":"login required"}""")
-        }
+        val refusal = jsonResponse(Response.Status.UNAUTHORIZED, """{"error":"login required"}""")
         // The body of a refused POST is never read, so the connection cannot be reused.
         return if (method == Method.GET || method == Method.HEAD) refusal else closing(refusal)
     }
 
     private fun closing(response: Response): Response = response.apply { closeConnection(true) }
-
-    private fun login(session: IHTTPSession): Response {
-        if (session.method != Method.POST) {
-            val next = AdminAuth.landing(session.parameters["next"]?.firstOrNull())
-            return LoginPage.render(Response.Status.OK, next)
-        }
-        session.parseBody(HashMap())
-        val next = AdminAuth.landing(session.parameters["next"]?.firstOrNull())
-        val pin = session.parameters["pin"]?.firstOrNull()?.trim().orEmpty()
-        return when (val result = auth.login(pin, Prefs.adminPin(appContext))) {
-            is AdminAuth.Login.Ok ->
-                newFixedLengthResponse(Response.Status.REDIRECT_SEE_OTHER, NanoHTTPD.MIME_PLAINTEXT, "").apply {
-                    addHeader("Location", next)
-                    addHeader("Set-Cookie", "$SESSION_COOKIE=${result.token}; Path=/; HttpOnly; SameSite=Strict")
-                    addHeader("Cache-Control", "no-store")
-                }
-            AdminAuth.Login.Wrong -> LoginPage.render(Response.Status.UNAUTHORIZED, next, "Wrong PIN.")
-            is AdminAuth.Login.Locked -> LoginPage.render(
-                Response.Status.TOO_MANY_REQUESTS,
-                next,
-                "Too many attempts. Wait ${(result.retryInMs + 999) / 1000} s.",
-            )
-        }
-    }
 
     private fun handle(session: IHTTPSession): Response {
         val uri = session.uri ?: "/"
@@ -142,7 +127,6 @@ class LocalHttpServer(
         }
 
         when {
-            uri == "/login" -> return login(session)
 
             uri == "/health" -> {
                 val host = Prefs.lanHost(appContext)
@@ -161,59 +145,6 @@ class LocalHttpServer(
                     .put("partialPlay", true)
                     .put("note", "Open this URL from a phone on the same Wi‑Fi. No router changes needed.")
                 return jsonResponse(Response.Status.OK, body.toString())
-            }
-
-            uri == "/settings" || uri == "/settings/" -> {
-                return SettingsPage.serve(appContext, session)
-            }
-
-            uri == "/logs" || uri == "/logs/" -> {
-                return LogsPage.serve(appContext, session, plain = false)
-            }
-
-            uri == "/logs.txt" -> {
-                return LogsPage.serve(appContext, session, plain = true)
-            }
-
-            uri == "/status" -> {
-                val body = PlaybackStatus.snapshot()
-                    .put("storageMode", Prefs.storageMode(appContext))
-                    .put("cacheDir", Prefs.cacheDirPath(appContext))
-                    .put("internal", StorageMode.isInternal(appContext))
-                    .put("quotaSummary", DiskQuota.summary(appContext))
-                    .put("roomBytes", StorageMode.roomBytesForNewFile(appContext))
-                return jsonResponse(Response.Status.OK, body.toString())
-            }
-
-            uri == "/cache" -> {
-                val cacheDir = Prefs.cacheDirPath(appContext) ?: "not set"
-                val entries = CacheRegistry.snapshot()
-                val body = org.json.JSONObject()
-                    .put("cacheDir", cacheDir)
-                    .put("storageMode", Prefs.storageMode(appContext))
-                    .put("quota", org.json.JSONObject(DiskQuota.asJson(appContext)))
-                    .put("quotaSummary", DiskQuota.summary(appContext))
-                    .put("config", AddonConfig.toJson(AddonConfig.load(appContext)))
-                    .put("entries", org.json.JSONArray(entries.map { org.json.JSONObject(it) }))
-                return jsonResponse(Response.Status.OK, body.toString())
-            }
-
-            uri == "/cancel" -> {
-                if (method != Method.POST) {
-                    return jsonResponse(Response.Status.METHOD_NOT_ALLOWED, """{"error":"use POST"}""")
-                }
-                session.parseBody(HashMap())
-                val keep = session.parameters?.get("keep")?.firstOrNull() == "1"
-                val message = DownloadEngine.cancelActive(deletePartial = !keep)
-                Log.i(TAG, "cancel requested: $message")
-                return jsonResponse(
-                    Response.Status.OK,
-                    org.json.JSONObject()
-                        .put("ok", true)
-                        .put("message", message)
-                        .put("quotaSummary", DiskQuota.summary(appContext))
-                        .toString(),
-                )
             }
 
             uri == "/test" -> {

@@ -183,18 +183,4 @@ object DiskQuota {
         )
         return usage.problem?.let { "$line — $it" } ?: line
     }
-
-    fun asJson(context: Context): Map<String, Any> {
-        val usage = usage(context)
-        return mapOf(
-            "limitGb" to Prefs.cacheMaxGb(context),
-            "effectiveLimitBytes" to effectiveQuotaBytes(context),
-            "driveCapacityBytes" to capacityBytes(context),
-            "usedBytes" to usage.bytes,
-            "files" to usage.files,
-            "problem" to (usage.problem ?: ""),
-            "path" to (Prefs.cacheDirPath(context) ?: ""),
-            "freeOnDriveBytes" to freeSpaceOnDrive(context),
-        )
-    }
 }

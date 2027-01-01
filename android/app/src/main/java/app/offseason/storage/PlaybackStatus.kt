@@ -1,9 +1,8 @@
 package app.offseason.storage
 
-import org.json.JSONObject
 import java.util.Locale
 
-/** What /settings shows for the active play session. */
+/** What the panel shows for the active play session. */
 object PlaybackStatus {
     const val IDLE_LINE = "Idle — ready for Stremio"
 
@@ -20,48 +19,23 @@ object PlaybackStatus {
     @Volatile
     private var detail: String = ""
 
-    @Volatile
-    private var updatedAtMs: Long = 0L
 
     fun markLocal(key: String, detail: String) {
         cacheKey = key
         mode = LOCAL
         this.detail = detail
-        updatedAtMs = System.currentTimeMillis()
     }
 
     fun markStreaming(key: String, detail: String) {
         cacheKey = key
         mode = STREAMING
         this.detail = detail
-        updatedAtMs = System.currentTimeMillis()
     }
 
-    fun snapshot(): JSONObject {
-        val parts = DownloadEngine.statusParts()
-        val key = DownloadEngine.activeKey()
-        val entry = key?.let { CacheRegistry.get(it) }
-        val progress = key?.let { CacheRegistry.progress(it) } ?: 0
-        val playLabel = when (mode) {
-            LOCAL -> "Local storage"
-            STREAMING -> "Streaming (not caught up on disk yet)"
-            else -> "Nothing playing"
-        }
-        val detailLabel = humanDetail(detail)
-        return JSONObject()
-            .put("ok", true)
-            .put("downloadTitle", parts?.title ?: IDLE_LINE)
-            .put("downloadStats", parts?.stats.orEmpty())
-            .put("downloadLine", DownloadEngine.statusLine())
-            .put("downloadKey", key)
-            .put("downloadProgress", progress)
-            .put("downloadStatus", entry?.status)
-            .put("playbackMode", mode)
-            .put("playbackLabel", playLabel)
-            .put("playbackKey", cacheKey)
-            .put("playbackDetail", detailLabel)
-            .put("updatedAtMs", updatedAtMs)
-    }
+    data class Now(val mode: String, val cacheKey: String?, val detail: String)
+
+    /** The last thing a player asked for. */
+    fun now(): Now = Now(mode, cacheKey, humanDetail(detail))
 
     private fun humanDetail(raw: String): String {
         if (raw.isBlank()) return ""

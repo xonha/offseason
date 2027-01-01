@@ -1,0 +1,12 @@
+{
+  "movies": [],
+  "series": [],
+  "storage": {
+    "mode": "usb",
+    "problem": null,
+    "limitBytes": 26843545600,
+    "files": 0,
+    "label": "SanDisk 32GB",
+    "usedBytes": 0
+  }
+}

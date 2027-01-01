@@ -1,0 +1,20 @@
+{
+  "engineError": null,
+  "download": null,
+  "seasons": [],
+  "follows": [],
+  "playback": {
+    "mode": "idle",
+    "detail": "",
+    "title": null
+  },
+  "storage": {
+    "mode": "none",
+    "problem": null,
+    "limitBytes": 26843545600,
+    "files": 0,
+    "label": null,
+    "usedBytes": 0
+  },
+  "version": "0.1.0"
+}

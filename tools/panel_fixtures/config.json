@@ -1,0 +1,55 @@
+{
+  "engineError": null,
+  "path": "/storage/1234-ABCD/Offseason",
+  "drives": [
+    {
+      "path": "/storage/1234-ABCD",
+      "label": "SanDisk 32GB",
+      "freeBytes": 11811160064,
+      "fsType": "exfat",
+      "selected": true
+    },
+    {
+      "path": "/storage/5678-EF01",
+      "label": "Portable SSD",
+      "freeBytes": 493921239040,
+      "fsType": "ext4",
+      "selected": false
+    }
+  ],
+  "debridOptions": [
+    "AllDebrid",
+    "TorBox",
+    "RealDebrid",
+    "Premiumize",
+    "DebridLink",
+    "EasyDebrid",
+    "Offcloud",
+    "Putio"
+  ],
+  "storage": {
+    "mode": "usb",
+    "problem": null,
+    "limitBytes": 26843545600,
+    "files": 6,
+    "label": "SanDisk 32GB",
+    "usedBytes": 7572815872
+  },
+  "version": "0.1.0",
+  "config": {
+    "localCometManifestUrls": [],
+    "allowTorrents": false,
+    "cometManifestUrls": [],
+    "startWithTv": true,
+    "resultMode": "fastest",
+    "debugLog": false,
+    "cacheMaxGb": 100,
+    "torrentioManifestUrls": ["https://torrentio.strem.fun/example-key/manifest.json"],
+    "streamQuality": "1080p",
+    "debridServices": ["TorBox"],
+    "autoNextEpisode": false
+  },
+  "internalWarning": "Internal storage is small and shared with Android.",
+  "internalFreeBytes": 3535798272,
+  "installUrl": "http://127.0.0.1:7110/manifest.json"
+}

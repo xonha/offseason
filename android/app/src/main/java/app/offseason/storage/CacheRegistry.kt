@@ -158,19 +158,4 @@ object CacheRegistry {
         if (e.totalBytes <= 0) return maxOf(1, (e.downloadedBytes / (50L * 1024 * 1024)).toInt())
         return minOf(99, ((e.downloadedBytes * 100) / e.totalBytes).toInt()).coerceAtLeast(1)
     }
-
-    fun snapshot(): List<Map<String, Any?>> =
-        entries.values.map { e ->
-            mapOf(
-                "key" to e.cacheKey,
-                "status" to e.status,
-                "progress" to progress(e.cacheKey),
-                "downloadedBytes" to e.downloadedBytes,
-                "totalBytes" to e.totalBytes,
-                "bytesPerSec" to e.bytesPerSec,
-                "mbitPerSec" to "%.1f".format(e.bytesPerSec * 8.0 / 1_000_000),
-                "filePath" to e.filePath,
-                "error" to e.lastError,
-            )
-        }
 }

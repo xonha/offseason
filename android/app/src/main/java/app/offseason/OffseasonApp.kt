@@ -3,13 +3,28 @@ package app.offseason
 import android.app.Application
 import android.os.SystemClock
 import android.util.Log
+import app.offseason.panel.SeriesCatalog
 import app.offseason.storage.Follows
 import app.offseason.storage.SeasonQueue
 import app.offseason.storage.StorageMode
 import app.offseason.storage.UsbDriveDetector
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 class OffseasonApp : Application() {
+    /** Outlives a server restart, with what it has already fetched. */
+    val seriesCatalog: SeriesCatalog by lazy {
+        val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
+        SeriesCatalog(File(filesDir, "series.json"), fetch = { imdb ->
+            val url = "https://v3-cinemeta.strem.io/meta/series/$imdb.json"
+            client.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
+                .execute()
+                .use { if (it.isSuccessful) it.body?.string() else null }
+        })
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this

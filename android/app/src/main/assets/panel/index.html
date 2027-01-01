@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0b11">
+  <title>Offseason</title>
+  <link rel="icon" href="/panel/logo.png">
+  <link rel="stylesheet" href="/panel/style.css">
+  <script type="module" src="/panel/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <nav class="nav" aria-label="Main">
+      <span class="nav__brand"><img class="logo" src="/panel/logo.png" alt="Offseason"></span>
+      <ul class="nav__list" id="nav"></ul>
+    </nav>
+    <main class="shell__main">
+      <header class="page-head">
+        <div class="page-head__title">
+          <img class="logo" src="/panel/logo.png" alt="">
+          <h1 id="title" tabindex="-1">Offseason</h1>
+        </div>
+      </header>
+      <div class="stack stack--lg" id="notices" aria-live="polite"></div>
+      <div class="stack stack--lg" id="view">
+        <noscript><p class="card">The panel needs JavaScript.</p></noscript>
+      </div>
+      <footer class="footer" id="footer"></footer>
+    </main>
+  </div>
+  <dialog class="dialog" id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

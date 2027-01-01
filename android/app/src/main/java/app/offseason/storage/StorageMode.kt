@@ -99,6 +99,13 @@ object StorageMode {
         )
     }
 
+    /** Does nothing when internal storage is already in the state asked for. */
+    fun setInternal(context: Context, enabled: Boolean): EnableResult = when {
+        enabled == isInternal(context) -> EnableResult(true, "Nothing to change.")
+        enabled -> enableInternal(context)
+        else -> EnableResult(true, disableInternal(context))
+    }
+
     fun selectUsb(context: Context, usbRootPath: String): EnableResult {
         val root = File(usbRootPath)
         if (!root.isDirectory) {

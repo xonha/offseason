@@ -1,0 +1,202 @@
+{
+  "engineError": null,
+  "download": {
+    "episodeTitle": "Alone in the Night",
+    "release": "Pioneer.One.S01E03.720p.x264",
+    "torrent": true,
+    "peers": 14,
+    "episode": 3,
+    "title": "Pioneer One",
+    "downloadedBytes": 429916160,
+    "percent": 58,
+    "bytesPerSec": 3670016,
+    "playablePercent": 34,
+    "season": 1,
+    "totalBytes": 734003200,
+    "poster": "https://images.metahub.space/poster/small/tt1748166/img",
+    "key": "p3",
+    "status": "downloading"
+  },
+  "seasons": [
+    {
+      "reason": null,
+      "canRetry": true,
+      "paused": false,
+      "failed": 1,
+      "title": "Pioneer One",
+      "done": 2,
+      "total": 6,
+      "imdb": "tt1748166",
+      "season": 1,
+      "id": "tt1748166:1",
+      "state": "downloading",
+      "poster": "https://images.metahub.space/poster/small/tt1748166/img",
+      "partial": false,
+      "episodes": [
+        {
+          "number": 1,
+          "reason": null,
+          "bytes": 723517440,
+          "progress": null,
+          "state": "done",
+          "title": "Earthfall"
+        },
+        {
+          "number": 2,
+          "reason": null,
+          "bytes": 736100352,
+          "progress": null,
+          "state": "done",
+          "title": "The Man from Mars"
+        },
+        {
+          "number": 3,
+          "reason": null,
+          "bytes": null,
+          "progress": 58,
+          "state": "downloading",
+          "title": "Alone in the Night"
+        },
+        {
+          "number": 4,
+          "reason": "no source found",
+          "bytes": null,
+          "progress": null,
+          "state": "failed",
+          "title": "Triton"
+        },
+        {
+          "number": 5,
+          "reason": null,
+          "bytes": null,
+          "progress": null,
+          "state": "queued",
+          "title": "Sea Change"
+        },
+        {
+          "number": 6,
+          "reason": null,
+          "bytes": null,
+          "progress": null,
+          "state": "deleted",
+          "title": "War of the World"
+        }
+      ]
+    },
+    {
+      "reason": "drive is full",
+      "canRetry": false,
+      "paused": true,
+      "failed": 0,
+      "title": "Night Shift Radio",
+      "done": 1,
+      "total": 3,
+      "imdb": "tt9000001",
+      "season": 2,
+      "id": "tt9000001:2",
+      "state": "paused",
+      "poster": null,
+      "partial": false,
+      "episodes": [
+        {
+          "number": 1,
+          "reason": null,
+          "bytes": 1178599424,
+          "progress": null,
+          "state": "done",
+          "title": "Dead Air"
+        },
+        {
+          "number": 2,
+          "reason": null,
+          "bytes": null,
+          "progress": null,
+          "state": "queued",
+          "title": "Caller Unknown"
+        },
+        {
+          "number": 3,
+          "reason": null,
+          "bytes": null,
+          "progress": null,
+          "state": "queued",
+          "title": "The Long Static"
+        }
+      ]
+    },
+    {
+      "reason": "no source yet",
+      "canRetry": false,
+      "paused": false,
+      "failed": 0,
+      "title": "The Lighthouse Keepers",
+      "done": 0,
+      "total": 2,
+      "imdb": "tt9000002",
+      "season": 1,
+      "id": "tt9000002:1",
+      "state": "waiting",
+      "poster": null,
+      "partial": false,
+      "episodes": [
+        {
+          "number": 1,
+          "reason": null,
+          "bytes": null,
+          "progress": null,
+          "state": "queued",
+          "title": null
+        },
+        {
+          "number": 2,
+          "reason": null,
+          "bytes": null,
+          "progress": null,
+          "state": "queued",
+          "title": null
+        }
+      ]
+    }
+  ],
+  "follows": [
+    {
+      "next": {
+        "at": 1799395200000,
+        "season": 2,
+        "episode": 4
+      },
+      "imdb": "tt9000001",
+      "checkedAt": 1798790400000,
+      "title": "Night Shift Radio",
+      "error": null,
+      "poster": null,
+      "latest": {
+        "season": 2,
+        "episode": 3
+      }
+    },
+    {
+      "next": null,
+      "imdb": "tt1748166",
+      "checkedAt": 1798790400000,
+      "title": "Pioneer One",
+      "error": "Could not reach Cinemeta",
+      "poster": "https://images.metahub.space/poster/small/tt1748166/img",
+      "latest": null
+    }
+  ],
+  "playback": {
+    "mode": "local",
+    "detail": "512 MB on disk",
+    "title": "Pioneer.One.S01E02.720p.x264"
+  },
+  "storage": {
+    "mode": "usb",
+    "problem": null,
+    "limitBytes": 26843545600,
+    "files": 6,
+    "label": "SanDisk 32GB",
+    "usedBytes": 7572815872
+  },
+  "version": "0.1.0"
+}

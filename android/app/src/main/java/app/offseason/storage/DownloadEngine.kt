@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import app.offseason.Prefs
 import app.offseason.DiagLog
+import app.offseason.panel.FileData
 import app.offseason.server.UpstreamProxy
 import app.offseason.torrent.TorrentEngine
 import kotlinx.coroutines.CoroutineScope
@@ -51,16 +52,6 @@ object DownloadEngine {
 
     /** Extra incomplete downloads to start after the current one finishes (settings resume). */
     private val resumeQueue = ArrayDeque<String>()
-
-    data class Resumable(
-        val cacheKey: String,
-        val title: String,
-        val progress: Int,
-        val doneGb: String,
-        val totalGb: String,
-        val status: String,
-        val active: Boolean,
-    )
 
     private data class Target(val final: File, val part: File)
 
@@ -253,15 +244,12 @@ object DownloadEngine {
         }
     }
 
-    fun listCached(context: Context): List<Resumable> {
+    /** Every video in the current storage, finished or not. */
+    fun listCached(context: Context): List<FileData> {
         LocalLibrary.rehydrate(context)
         val active = activeKeyValue
         return LocalLibrary.scan(context)
             .filter { it.cacheKey.isNotBlank() && it.url.isNotBlank() }
-            .sortedWith(
-                compareByDescending<LocalLibrary.Item> { it.complete }
-                    .thenByDescending { it.downloadedBytes },
-            )
             .map { item ->
                 val entry = CacheRegistry.get(item.cacheKey)
                 // An unfinished torrent file is sparse and already full-length on disk.
@@ -285,16 +273,16 @@ object DownloadEngine {
                     entry?.status == "error" -> "error"
                     else -> "incomplete"
                 }
-                Resumable(
-                    cacheKey = item.cacheKey,
-                    title = item.rawName.replace('\n', ' ').trim().let {
-                        if (it.length > 80) it.take(77) + "…" else it
-                    },
+                FileData(
+                    key = item.cacheKey,
+                    type = item.type,
+                    id = item.id,
+                    name = item.rawName.replace('\n', ' ').trim(),
+                    bytes = done,
+                    totalBytes = total,
                     progress = progress,
-                    doneGb = gb(done),
-                    totalGb = if (total > 0) gb(total) else "?",
                     status = status,
-                    active = item.cacheKey == active,
+                    pinned = item.pinned,
                 )
             }
     }

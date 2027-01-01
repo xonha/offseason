@@ -231,6 +231,9 @@ object TorrentEngine {
      * torrent that reads "downloading, 40 peers" but never moves is a very different problem
      * from one stuck in "downloading_metadata" with none.
      */
+    /** Peers of the torrent being downloaded, or null when there is none. */
+    fun peers(): Int? = active?.let { runCatching { it.handle.status().numPeers() }.getOrNull() }
+
     fun statusDetail(): String? {
         val current = active ?: return phase
         val status = runCatching { current.handle.status() }.getOrNull() ?: return phase

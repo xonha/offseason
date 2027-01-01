@@ -56,4 +56,5 @@ def banner(width, height):
 
 icon(192).save(RES / "mipmap-xhdpi/ic_launcher.png", optimize=True)
 icon(96).save(RES / "drawable-nodpi/ic_logo.png", optimize=True)
+icon(96).save(RES.parent / "assets/panel/logo.png", optimize=True)
 banner(320, 180).save(RES / "drawable-nodpi/tv_banner.png", optimize=True)
