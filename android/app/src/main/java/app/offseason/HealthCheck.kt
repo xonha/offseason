@@ -27,9 +27,9 @@ object HealthCheck {
         val cachePath = Prefs.cacheDirPath(context)
         val cacheDir = cachePath?.let { File(it) }
         if (cacheDir == null) {
-            items += HealthItem(false, "USB drive", "Not selected — tap Choose USB drive")
+            items += HealthItem(false, "USB drive", "Not selected — use Choose storage")
         } else if (!cacheDir.isDirectory) {
-            items += HealthItem(false, "USB drive", "Folder missing — Choose USB again")
+            items += HealthItem(false, "USB drive", "Folder missing — use Choose storage again")
         } else {
             items += HealthItem(true, "USB drive", Prefs.usbLabel(context) ?: cachePath)
         }

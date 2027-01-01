@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Offseason</string>
+    <string name="tv_pin_label">Settings PIN</string>
+    <string name="tv_qr_description">QR code of the panel address</string>
+    <string name="tv_now_label">Now downloading</string>
+    <string name="tv_setup_label">Setup</string>
+    <string name="tv_coming_label">Coming up</string>
+    <string name="tv_coming_empty">Nothing scheduled. Pick a season or follow a series from Stremio.</string>
+    <string name="tv_start">Start server</string>
+    <string name="tv_stop">Stop server</string>
+    <string name="tv_starting">Starting…</string>
+    <string name="tv_health">Health check</string>
+    <string name="tv_storage">Choose storage</string>
+    <string name="tv_config">Edit config</string>
+    <string name="tv_refresh_ip">Refresh IP</string>
+    <string name="tv_cancel_download">Cancel download</string>
+    <string name="tv_delete_cache">Delete cache</string>
+    <string name="tv_credits">Based on Local Cache by heroiamarelo1 · v%1$s</string>
 </resources>

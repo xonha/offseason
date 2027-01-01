@@ -4,22 +4,45 @@ import android.app.Application
 import android.os.SystemClock
 import android.util.Log
 import app.offseason.panel.SeriesCatalog
+import app.offseason.server.PortFinder
+import app.offseason.server.ServerManager
 import app.offseason.storage.Follows
 import app.offseason.storage.SeasonQueue
 import app.offseason.storage.StorageMode
 import app.offseason.storage.UsbDriveDetector
+import app.offseason.tv.ServerControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class OffseasonApp : Application() {
+    /** For the small things fetched for the screens: series details and posters. */
+    val httpClient: OkHttpClient by lazy { OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build() }
+
+    val serverControl: ServerControl by lazy {
+        ServerControl(::startServer, ServerManager::isRunning, Executors.newSingleThreadExecutor { Thread(it, "server-start") })
+    }
+
+    private fun startServer(): String? {
+        val started = try {
+            ServerManager.start(this)
+        } catch (e: IOException) {
+            Log.e(TAG, "Server start failed", e)
+            throw IOException("${e.message}. Ports tried: ${PortFinder.candidates.joinToString()}", e)
+        }
+        CacheForegroundService.start(this)
+        Prefs.setStoppedByUser(this, false)
+        return started.portNote
+    }
+
     /** Outlives a server restart, with what it has already fetched. */
     val seriesCatalog: SeriesCatalog by lazy {
-        val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
         SeriesCatalog(File(filesDir, "series.json"), fetch = { imdb ->
             val url = "https://v3-cinemeta.strem.io/meta/series/$imdb.json"
-            client.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
+            httpClient.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
                 .execute()
                 .use { if (it.isSuccessful) it.body?.string() else null }
         })

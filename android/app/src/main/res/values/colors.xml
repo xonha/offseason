@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The panel's palette (assets/panel/style.css). -->
+<resources>
+    <color name="bg_0">#0C0B11</color>
+    <color name="bg_1">#1A173E</color>
+    <color name="bg_mid">#13112A</color>
+    <color name="surface">#0DFFFFFF</color>
+    <color name="surface_2">#14FFFFFF</color>
+    <color name="surface_3">#1FFFFFFF</color>
+    <color name="surface_solid">#17152B</color>
+    <color name="text">#F3F1FB</color>
+    <color name="text_muted">#A8A3C4</color>
+    <color name="accent">#7B5BF5</color>
+    <color name="accent_text">#B3A1FF</color>
+    <color name="ok">#3FCF8E</color>
+    <color name="ok_soft">#243FCF8E</color>
+    <color name="warn">#F5B544</color>
+    <color name="warn_soft">#24F5B544</color>
+    <color name="danger">#F2656F</color>
+    <color name="danger_soft">#24F2656F</color>
+    <color name="focus_ring">#C9BCFF</color>
+</resources>
