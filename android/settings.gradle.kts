@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "LocalCache"
+rootProject.name = "Offseason"
 include(":app")

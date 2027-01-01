@@ -6,18 +6,18 @@ plugins {
 val libtorrent4jVersion = "2.1.0-39"
 
 android {
-    namespace = "app.localcache"
+    namespace = "app.offseason"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "app.localcache.seasons"
+        applicationId = "io.github.xonha.offseason"
         minSdk = 24
         // Sideloaded only. A TV running Android 12 delivered BOOT_COMPLETED after its 20 s
         // exemption had expired, and apps targeting 31+ may not start a foreground service then.
         //noinspection ExpiredTargetSdkVersion
         targetSdk = 30
-        versionCode = 80
-        versionName = "0.5.8"
+        versionCode = 1
+        versionName = "0.1.0"
 
         // Android TV boxes are arm only. Skipping x86 keeps the torrent engine
         // from tripling the APK for architectures nobody installs this on.

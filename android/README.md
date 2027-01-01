@@ -1,12 +1,10 @@
-# Android project
+# Android TV app
 
-Gradle project for **Local Cache** (`app.localcache.release`).
-
-See the [root README](../README.md) for install, config, and release notes.
+Gradle project for **Offseason** (`io.github.xonha.offseason`).
 
 ```bash
 ./gradlew :app:assembleDebug
-# APK: app/build/outputs/apk/debug/app-debug.apk
+# → app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Default add-on port: **7100**.
+Default add-on port: **7110**.

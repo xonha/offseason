@@ -22,14 +22,14 @@
             android:id="@+id/logoImage"
             android:layout_width="56dp"
             android:layout_height="56dp"
-            android:contentDescription="Local Cache"
+            android:contentDescription="Offseason"
             android:src="@drawable/ic_logo" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:text="Local Cache"
+            android:text="Offseason"
             android:textSize="26sp"
             android:textStyle="bold" />
     </LinearLayout>
