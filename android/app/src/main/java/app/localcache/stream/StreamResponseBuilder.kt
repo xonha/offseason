@@ -13,7 +13,6 @@ object StreamResponseBuilder {
 
     /**
      * Official Stremio drops plain http / non-MP4 streams unless notWebReady is set.
-     * WuPlay was looser, which is why the same JSON "worked" there.
      */
     private fun behaviorHints(filename: String?): JSONObject =
         JSONObject()

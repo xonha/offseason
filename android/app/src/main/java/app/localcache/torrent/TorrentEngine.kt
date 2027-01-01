@@ -641,26 +641,6 @@ object TorrentEngine {
         current.playhead = offset
     }
 
-    /** True when the first piece of the video file is on disk — enough for a real container header. */
-    fun hasOpeningPiece(cacheKey: String): Boolean {
-        val current = active ?: return false
-        if (current.cacheKey != cacheKey) return false
-        val have = current.haveBits ?: return false
-        val first = current.firstPiece
-        return first >= 0 && first < have.size && have[first]
-    }
-
-    /** True when the opening piece and the MKV cue piece are both on disk. */
-    fun isReadyForPlayer(cacheKey: String): Boolean {
-        val current = active ?: return false
-        if (current.cacheKey != cacheKey) return false
-        val have = current.haveBits ?: return false
-        val first = current.firstPiece
-        val last = current.lastPiece
-        if (first < 0 || last < 0 || first >= have.size || last >= have.size) return false
-        return have[first] && have[last]
-    }
-
     /**
      * Re-mark the opening window and the MKV cue piece when the cursor or playhead moves.
      * One `prioritizePieces` call; the old per-piece deadline loop stalled the pump on USB.

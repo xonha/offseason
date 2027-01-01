@@ -61,7 +61,7 @@ object TvStreamRank {
         if (has(text, """\bhdr10\b|\bhdr\b""")) score += 50
         if (has(text, """\b10bit\b|\b10-bit\b""")) score += 30
 
-        // Old WuPlay weights: cached boost + AllDebrid starts faster.
+        // Cached boost + AllDebrid starts faster.
         if (DebridRules.isDebridCached(stream, enabledDebrid)) score += 80
         if (DebridRules.isAllDebrid(stream)) score += 150
 

@@ -1,7 +1,6 @@
 package app.localcache.server
 
 import android.content.Context
-import app.localcache.AppVariant
 import app.localcache.BuildConfig
 import app.localcache.DiagLog
 import app.localcache.Prefs
@@ -18,13 +17,11 @@ import app.localcache.storage.SeasonRules
 import app.localcache.storage.StorageMode
 import app.localcache.storage.UsbDriveDetector
 import app.localcache.torrent.TorrentEngine
-import app.localcache.update.UpdateChecker
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
 import java.util.Locale
-import kotlin.concurrent.thread
 
 object SettingsPage {
 
@@ -100,9 +97,6 @@ object SettingsPage {
                 )
                 DiagLog.setEnabled(context, params.containsKey("debugLog"))
                 Prefs.setStartWithTv(context, params.containsKey("startWithTv"))
-                if (BuildConfig.WUPLAY_MODE) {
-                    Prefs.setPublicHost(context, first("publicHost").ifBlank { null })
-                }
                 messages += AddonConfig.save(context, snapshot, writeUsb = true)
             }
         }
@@ -157,7 +151,7 @@ object SettingsPage {
 
         val cached = DownloadEngine.listCached(context)
         val resumeRows = if (cached.isEmpty()) {
-            """<p class="hint">No cached videos yet. Play something in ${escape(AppVariant.clientName)} to start a download.</p>"""
+            """<p class="hint">No cached videos yet. Play something in Stremio to start a download.</p>"""
         } else {
             val items = cached.joinToString("\n") { item ->
                 """
@@ -198,26 +192,6 @@ object SettingsPage {
             saved -> """<div class="ok">${escape(status.orEmpty()).replace("\n", "<br/>")}</div>"""
             else -> ""
         }
-        // Kick a background check; page may show a cached result immediately.
-        thread(name = "update-check", isDaemon = true) {
-            runCatching { UpdateChecker.check(force = false) }
-        }
-        val update = UpdateChecker.peek()
-        val updateBanner = when {
-            update?.updateAvailable == true -> {
-                val apk = update.apkUrl ?: update.releaseUrl ?: UpdateChecker.REPO_RELEASES_URL
-                """
-                <div class="update">
-                  <b>Update available:</b> v${escape(update.latestVersion.orEmpty())}
-                  (you have v${escape(update.currentVersion)})<br/>
-                  <a href="${escape(apk)}" target="_blank" rel="noopener">Download latest APK</a>
-                  · <a href="${escape(update.releaseUrl ?: UpdateChecker.REPO_RELEASES_URL)}" target="_blank" rel="noopener">Release notes</a>
-                </div>
-                """.trimIndent()
-            }
-            else -> ""
-        }
-
         fun urlRows(name: String, urls: List<String>, placeholder: String): String {
             val list = if (urls.isEmpty()) listOf("") else urls
             return list.joinToString("\n") { url ->
@@ -279,14 +253,7 @@ object SettingsPage {
     .url-row { display: flex; align-items: center; margin-top: 8px; }
     .url-row input { flex: 1; }
     .ok { background: #1e3a2f; border: 1px solid #34a853; padding: 10px; border-radius: 8px; margin-bottom: 16px; }
-    .update { background: #1a2740; border: 1px solid #8ab4f8; padding: 12px; border-radius: 8px; margin-bottom: 16px; line-height: 1.45; }
     .warn { background: #3a2e1e; border: 1px solid #f9ab00; padding: 10px; border-radius: 8px; margin: 8px 0 0; font-size: 0.9rem; }
-    .donate { margin-top: 36px; padding-top: 20px; border-top: 1px solid #3c4043; text-align: center; }
-    a.donate-btn {
-      display: inline-block; margin-top: 8px; padding: 12px 22px; border-radius: 8px;
-      background: #0070ba; color: #fff; font-weight: 700; text-decoration: none;
-    }
-    a.donate-btn:hover { background: #005ea6; }
     .live { background: #1a1d23; border: 1px solid #3c4043; border-radius: 10px; padding: 12px; margin-bottom: 20px; }
     .live h2 { font-size: 1rem; margin: 0 0 10px; color: #e8eaed; }
     #liveStatus { font-size: 0.95rem; line-height: 1.45; }
@@ -304,7 +271,6 @@ object SettingsPage {
   <h1>Local Cache</h1>
   <p class="sub">Configure upstream manifests and preferences. Same Wi‑Fi only — no router changes needed.
     App version v${escape(BuildConfig.VERSION_NAME)}.</p>
-  $updateBanner
   $banner
 
   <div class="live">
@@ -381,20 +347,6 @@ object SettingsPage {
     <label>Cache max (GB)</label>
     <input type="number" name="cacheMaxGb" min="1" max="4096" value="${snapshot.cacheMaxGb}"/>
 
-    ${
-        if (BuildConfig.WUPLAY_MODE) {
-            val publicHost = Prefs.publicHost(context).orEmpty()
-            val lanHost = Prefs.lanHost(context)
-            """
-    <label>Public IP for WuPlay (config.wuplay.app Preview)</label>
-    <input type="text" name="publicHost" value="${escape(publicHost)}" placeholder="from whatismyip.com — needs router port forward $port → $lanHost"/>
-    <p class="hint">WuPlay’s website is on the internet — it cannot Preview 192.168.x.x. Forward TCP $port to this TV, then paste your public IP.</p>
-            """.trimIndent()
-        } else {
-            ""
-        }
-    }
-
     <button type="submit" name="action" value="save">Save</button>
 
     <div class="advanced">
@@ -430,34 +382,16 @@ object SettingsPage {
         <label class="row"><input type="checkbox" name="useInternal" value="1" $internalChecked>
           Use internal storage (no USB)</label>
         <p class="warn">${escape(StorageMode.LIMITATIONS)}</p>
-        <p class="hint">TV reports ~$freeGb GB free. ${
-            if (BuildConfig.ALLOW_TINY_INTERNAL) {
-                "Personal build: no 2 GB minimum."
-            } else {
-                "Needs at least 2 GB."
-            }
-        } Check + Save to enable; uncheck + Save clears internal cache.</p>
+        <p class="hint">TV reports ~$freeGb GB free. Needs at least 2 GB. Check + Save to enable; uncheck + Save clears internal cache.</p>
       </div>
       <button type="submit" class="action secondary" name="action" value="save">Save storage option</button>
     </div>
   </form>
   <p class="hint" style="margin-top:24px">
-    ${
-        if (BuildConfig.WUPLAY_MODE) {
-            """After you Save here: install in WuPlay with
-    <code>${escape(Prefs.wuplayInstallUrl(context))}</code>
-    (needs public IP + router forward; Local Cache server must be running)."""
-        } else {
-            """After you Save here: on the TV open Stremio → Add-ons → Add Add-on →
+    After you Save here: on the TV open Stremio → Add-ons → Add Add-on →
     <code>http://127.0.0.1:$port/manifest.json</code>
-    (Local Cache server must be running)."""
-        }
-    }
+    (Local Cache server must be running).
   </p>
-  <div class="donate">
-    <p class="hint">If Local Cache helps your movie nights, you can buy me a coffee ☕</p>
-    <a class="donate-btn" href="${escape(UpdateChecker.DONATE_URL)}" target="_blank" rel="noopener">Donate via PayPal</a>
-  </div>
   <script>
     function addUrl(listId, name, placeholder) {
       var list = document.getElementById(listId);
@@ -485,7 +419,7 @@ object SettingsPage {
     function refreshLive() {
       fetch('/status').then(function(r) { return r.json(); }).then(function(s) {
         var el = document.getElementById('liveStatus');
-        var title = s.downloadTitle || 'Idle — ready for ${escape(AppVariant.clientName)}';
+        var title = s.downloadTitle || 'Idle — ready for Stremio';
         var stats = s.downloadStats || '';
         var storage = (s.internal ? 'Internal' : (s.storageMode === 'usb' ? 'USB' : 'None'));
         if (s.quotaSummary) storage += ' · ' + s.quotaSummary;

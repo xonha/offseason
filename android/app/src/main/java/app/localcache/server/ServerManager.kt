@@ -45,7 +45,7 @@ object ServerManager {
                 Prefs.setServerPort(context, port)
 
                 val note = if (port != PortFinder.candidates.first()) {
-                    "Using port $port (${app.localcache.AppVariant.defaultPort} not available on this TV)"
+                    "Using port $port (${Prefs.DEFAULT_PORT} not available on this TV)"
                 } else {
                     null
                 }

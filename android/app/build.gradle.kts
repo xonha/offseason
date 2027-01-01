@@ -10,85 +10,26 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        // Different package from the old WuPlay cache (app.localcache) so both can stay installed.
-        applicationId = "app.localcache.release"
+        applicationId = "app.localcache.seasons"
         minSdk = 24
-        targetSdk = 34
+        // Sideloaded only. A TV running Android 12 delivered BOOT_COMPLETED after its 20 s
+        // exemption had expired, and apps targeting 31+ may not start a foreground service then.
+        //noinspection ExpiredTargetSdkVersion
+        targetSdk = 30
         versionCode = 80
         versionName = "0.5.8"
-        buildConfigField("boolean", "WUPLAY_MODE", "false")
-        buildConfigField("String", "PREFS_FILE", "\"local_cache_release\"")
-        buildConfigField("int", "DEFAULT_PORT", "7100")
-        buildConfigField("String", "CLIENT_NAME", "\"Stremio\"")
-        buildConfigField("String", "ADDON_ID", "\"org.localcache.release\"")
-        buildConfigField("boolean", "UPDATE_CHECK", "true")
 
         // Android TV boxes are arm only. Skipping x86 keeps the torrent engine
         // from tripling the APK for architectures nobody installs this on.
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            // -PemulatorAbi adds x86_64 so the APK also runs on an emulator.
+            if (project.hasProperty("emulatorAbi")) abiFilters += "x86_64"
         }
     }
 
     buildFeatures {
         buildConfig = true
-    }
-
-    flavorDimensions += "audience"
-    productFlavors {
-        create("standard") {
-            dimension = "audience"
-            isDefault = true
-            // Public: need at least 2 GB free for internal fallback.
-            buildConfigField("boolean", "ALLOW_TINY_INTERNAL", "false")
-            buildConfigField("long", "INTERNAL_MIN_FREE_BYTES", "${2L * 1024 * 1024 * 1024}L")
-        }
-        create("personal") {
-            dimension = "audience"
-            applicationIdSuffix = ".personal"
-            resValue("string", "app_name", "Local Cache Personal")
-            // Dev TV with little free space — skip the 2 GB gate.
-            buildConfigField("boolean", "ALLOW_TINY_INTERNAL", "true")
-            buildConfigField("long", "INTERNAL_MIN_FREE_BYTES", "0L")
-            // Waydroid / emulators are x86_64. TV releases stay arm-only via defaultConfig.
-            ndk {
-                abiFilters += "x86_64"
-            }
-        }
-        create("seasons") {
-            // Sideloaded only. A TV running Android 12 delivered BOOT_COMPLETED after its 20 s
-            // exemption had expired, and apps targeting 31+ may not start a foreground service then.
-            targetSdk = 30
-            // Own identity (id, prefs, addon id, port) so it installs beside the official app.
-            dimension = "audience"
-            applicationId = "app.localcache.seasons"
-            resValue("string", "app_name", "Local Cache Seasons")
-            buildConfigField("String", "PREFS_FILE", "\"local_cache_seasons\"")
-            buildConfigField("String", "ADDON_ID", "\"org.localcache.seasons\"")
-            buildConfigField("int", "DEFAULT_PORT", "7110")
-            buildConfigField("boolean", "UPDATE_CHECK", "false")
-            buildConfigField("boolean", "ALLOW_TINY_INTERNAL", "false")
-            buildConfigField("long", "INTERNAL_MIN_FREE_BYTES", "${2L * 1024 * 1024 * 1024}L")
-            // Only for testing on an emulator: ./gradlew ... -PemulatorAbi
-            if (project.hasProperty("emulatorAbi")) {
-                ndk {
-                    abiFilters += "x86_64"
-                }
-            }
-        }
-        create("wuplay") {
-            dimension = "audience"
-            // Full id (not suffix) — sits beside Stremio Local Cache and old port-7000 cache.
-            applicationId = "app.localcache.wuplay"
-            resValue("string", "app_name", "Local Cache WuPlay")
-            buildConfigField("boolean", "WUPLAY_MODE", "true")
-            buildConfigField("String", "PREFS_FILE", "\"local_cache_wuplay\"")
-            buildConfigField("int", "DEFAULT_PORT", "7001")
-            buildConfigField("String", "CLIENT_NAME", "\"WuPlay\"")
-            buildConfigField("String", "ADDON_ID", "\"org.localcache.wuplay\"")
-            buildConfigField("boolean", "ALLOW_TINY_INTERNAL", "false")
-            buildConfigField("long", "INTERNAL_MIN_FREE_BYTES", "${2L * 1024 * 1024 * 1024}L")
-        }
     }
 
     buildTypes {

@@ -5,6 +5,8 @@ import java.util.Locale
 
 /** What /settings shows for the active play session. */
 object PlaybackStatus {
+    const val IDLE_LINE = "Idle — ready for Stremio"
+
     const val IDLE = "idle"
     const val LOCAL = "local"
     const val STREAMING = "streaming"
@@ -48,7 +50,7 @@ object PlaybackStatus {
         val detailLabel = humanDetail(detail)
         return JSONObject()
             .put("ok", true)
-            .put("downloadTitle", parts?.title ?: app.localcache.AppVariant.idleReadyLine())
+            .put("downloadTitle", parts?.title ?: IDLE_LINE)
             .put("downloadStats", parts?.stats.orEmpty())
             .put("downloadLine", DownloadEngine.statusLine())
             .put("downloadKey", key)

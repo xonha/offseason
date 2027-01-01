@@ -1,8 +1,6 @@
 package app.localcache.server
 
 import android.util.Log
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -20,10 +18,6 @@ object UpstreamProxy {
         val total: Long,
         val body: okhttp3.ResponseBody,
     )
-
-    suspend fun fetchTotalBytes(url: String): Long = withContext(Dispatchers.IO) {
-        fetchTotalBytesSync(url)
-    }
 
     fun fetchTotalBytesSync(url: String): Long {
         return try {
@@ -53,11 +47,6 @@ object UpstreamProxy {
             0L
         }
     }
-
-    suspend fun openRange(url: String, start: Long, end: Long, totalBytes: Long): ProxyResult =
-        withContext(Dispatchers.IO) {
-            openRangeSync(url, start, end, totalBytes)
-        }
 
     fun openRangeSync(url: String, start: Long, end: Long, totalBytes: Long): ProxyResult {
         val rangeEnd = when {

@@ -44,10 +44,6 @@ class FetchReport {
 
 class UpstreamFetcher(private val context: Context) {
 
-    fun loadUpstreams(): List<Upstream> = AddonConfig.load(context).upstreams()
-
-    fun hasConfiguredUpstreams(): Boolean = AddonConfig.load(context).hasAnyUpstream()
-
     fun fetchAll(type: String, id: String, report: FetchReport = FetchReport()): List<StreamItem> {
         // Torrent rows are filtered at parse time, so the toggle has to be part of the key or
         // flipping it would keep serving the previous answer until the cache expires.

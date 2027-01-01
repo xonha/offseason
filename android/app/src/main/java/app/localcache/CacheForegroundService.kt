@@ -46,12 +46,14 @@ class CacheForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Local Cache",
-            NotificationManager.IMPORTANCE_LOW,
-        )
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Local Cache",
+                NotificationManager.IMPORTANCE_LOW,
+            )
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
         PowerWatch.register(this) { holdLocks() }
     }
 
@@ -185,7 +187,7 @@ class CacheForegroundService : Service() {
 
     companion object {
         private const val TAG = "CacheForegroundService"
-        private val CHANNEL_ID: String get() = BuildConfig.PREFS_FILE
+        private const val CHANNEL_ID = Prefs.FILE
         private const val NOTIFICATION_ID = 1
         private const val WAKE_LOCK_TIMEOUT_MS = 8L * 60 * 60 * 1000
         private const val WAKE_LOCK_RENEW_MS = 10L * 60 * 1000

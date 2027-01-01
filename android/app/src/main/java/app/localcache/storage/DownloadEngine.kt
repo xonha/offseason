@@ -299,9 +299,6 @@ object DownloadEngine {
             }
     }
 
-    fun listResumable(context: Context): List<Resumable> =
-        listCached(context).filter { it.status != "complete" }
-
     /** Resume one or more paused/incomplete downloads (queued, one at a time). */
     fun resumeSelected(context: Context, cacheKeys: List<String>): String {
         val keys = cacheKeys.map { it.trim() }.filter { it.isNotBlank() }.distinct()
@@ -383,10 +380,6 @@ object DownloadEngine {
 
         return "Removed $deleted file(s) from storage."
     }
-
-    /** @deprecated Prefer [deleteSelected] — kept name used by older settings labels. */
-    fun cancelSelected(context: Context, cacheKeys: List<String>): String =
-        deleteSelected(context, cacheKeys)
 
     private fun startNextQueued(context: Context) {
         val next = synchronized(lock) { resumeQueue.removeFirstOrNull() } ?: return
@@ -700,7 +693,7 @@ object DownloadEngine {
 
     /** Short line for the ongoing notification and the app screen. */
     fun statusLine(): String {
-        val parts = statusParts() ?: return app.localcache.AppVariant.idleReadyLine()
+        val parts = statusParts() ?: return PlaybackStatus.IDLE_LINE
         return "${parts.title} · ${parts.stats}"
     }
 
@@ -720,7 +713,7 @@ object DownloadEngine {
         val shortName = if (name.length > 72) name.take(69) + "…" else name
         val progress = CacheRegistry.progress(key)
         val state = when (entry.status) {
-            "paused" -> app.localcache.AppVariant.resumeHint()
+            "paused" -> "paused — tap stream in Stremio to resume"
             "complete" -> "ready on storage"
             "downloading" -> "downloading"
             else -> entry.status
@@ -742,9 +735,6 @@ object DownloadEngine {
     /** MB/s plus Mbps, since stream bitrates are quoted in Mbps. */
     fun speedText(bytesPerSec: Long): String =
         "%.1f MB/s (%.0f Mbps)".format(Locale.US, bytesPerSec / 1_048_576.0, bytesPerSec * 8.0 / 1_000_000)
-
-    fun activeSpeedBytesPerSec(): Long =
-        activeKeyValue?.let { CacheRegistry.get(it)?.bytesPerSec } ?: 0
 
     private fun gb(bytes: Long): String = "%.2f".format(Locale.US, bytes / 1_073_741_824.0)
 }

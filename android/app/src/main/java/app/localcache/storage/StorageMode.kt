@@ -2,7 +2,6 @@ package app.localcache.storage
 
 import android.content.Context
 import android.util.Log
-import app.localcache.BuildConfig
 import app.localcache.Prefs
 import app.localcache.config.AddonConfig
 import app.localcache.stream.UpstreamFetcher
@@ -17,7 +16,8 @@ object StorageMode {
     private const val TAG = "StorageMode"
     private const val GB = 1024L * 1024 * 1024
 
-    const val MODE_USB = "usb"
+    private const val INTERNAL_MIN_FREE_BYTES = 2L * 1024 * 1024 * 1024
+
     const val MODE_INTERNAL = "internal"
 
     const val LIMITATIONS =
@@ -57,13 +57,12 @@ object StorageMode {
 
     fun enableInternal(context: Context): EnableResult {
         val free = freeBytesForInternal(context)
-        val minFree = BuildConfig.INTERNAL_MIN_FREE_BYTES
-        if (!BuildConfig.ALLOW_TINY_INTERNAL && free < minFree) {
+        if (free < INTERNAL_MIN_FREE_BYTES) {
             val have = "%.1f".format(Locale.US, free.toDouble() / GB)
             return EnableResult(
                 false,
                 "Not enough free space on this TV ($have GB free). " +
-                    "Need at least ${minFree / GB} GB, or use a USB drive.",
+                    "Need at least ${INTERNAL_MIN_FREE_BYTES / GB} GB, or use a USB drive.",
             )
         }
 
@@ -91,18 +90,12 @@ object StorageMode {
         }
 
         val freeGb = "%.1f".format(Locale.US, free.toDouble() / GB)
-        val personalNote = if (BuildConfig.ALLOW_TINY_INTERNAL) {
-            "\n\n(Personal build: tiny free space allowed for testing.)"
-        } else {
-            ""
-        }
         Log.i(TAG, "internal enabled path=$dir free=$free quotaGb=$quotaGb")
         return EnableResult(
             true,
             "Internal storage ready.\n" +
                 "Free: $freeGb GB · Cache limit set to $quotaGb GB (80% of free — changeable).\n\n" +
-                LIMITATIONS +
-                personalNote,
+                LIMITATIONS,
         )
     }
 

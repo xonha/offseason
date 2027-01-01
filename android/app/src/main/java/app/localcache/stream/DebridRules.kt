@@ -15,10 +15,6 @@ object DebridRules {
     /** Ceiling for the safe 1080p backup pick. */
     const val SAFE_SIZE_GB = 20.0
 
-    /** @deprecated Prefer maxSizeGb(quality). Kept for call sites that ignore quality. */
-    const val MAX_SIZE_GB = MAX_SIZE_GB_4K
-    const val STRICT_SIZE_GB = STRICT_SIZE_GB_4K
-
     enum class DebridService(
         val configName: String,
         private val patterns: List<Regex>,
@@ -134,7 +130,7 @@ object DebridRules {
 
     /**
      * Cached on one of the user's enabled debrid services.
-     * Matches WuPlay-style `[AD+]` / `[TB⚡]` marks (and bare `AD+` / `TB⚡`).
+     * Matches `[AD+]` / `[TB⚡]` marks (and bare `AD+` / `TB⚡`).
      */
     fun isDebridCached(stream: StreamItem, enabled: Collection<String>): Boolean {
         val t = text(stream)
@@ -189,9 +185,6 @@ object DebridRules {
         return enabledServices(enabled).firstOrNull { it.matches(t) }
     }
 
-    fun serviceDisplayName(stream: StreamItem, enabled: Collection<String>): String? =
-        matchedService(stream, enabled)?.configName
-
     fun serviceShortCode(service: DebridService): String = when (service) {
         DebridService.ALL_DEBRID -> "AD"
         DebridService.TORBOX -> "TB"
@@ -239,8 +232,6 @@ object DebridRules {
         val t = text(stream).lowercase()
         return Regex("""\b(4320p?|7680|8k)\b""").containsMatchIn(t)
     }
-
-    fun is1080p(stream: StreamItem): Boolean = is1080ish(stream)
 
     fun is1080ish(stream: StreamItem): Boolean {
         val t = text(stream).lowercase()

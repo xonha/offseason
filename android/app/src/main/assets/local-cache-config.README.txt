@@ -6,7 +6,7 @@ Format on a computer — the TV app cannot format the drive safely.
 
 Edit local-cache-config.json in Notepad on a computer
 (put it on the USB root when possible),
-or open http://TV_LAN_IP:7100/settings from a phone on the same Wi‑Fi
+or open http://TV_LAN_IP:7110/settings from a phone on the same Wi‑Fi
 (recommended — use the + buttons to add multiple manifests),
 or use "Edit config on TV" in the app.
 
@@ -65,5 +65,5 @@ After editing the JSON on the USB stick, open Local Cache and tap
 Choose USB drive again so the app reloads the file.
 
 Install the add-on in Stremio on this TV:
-  Stremio → Add-ons → Add Add-on → http://127.0.0.1:7100/manifest.json
+  Stremio → Add-ons → Add Add-on → http://127.0.0.1:7110/manifest.json
 (Start the server in Local Cache first.)

@@ -95,12 +95,6 @@ object AddonConfig {
             isFastestResults() -> 3L
             else -> 8L
         }
-
-        fun maxStreamsForClient(): Int = when {
-            isCompleteResults() -> 200
-            isFastestResults() -> 8
-            else -> 25
-        }
     }
 
     fun normalizeUrlList(urls: Collection<String>): List<String> =
@@ -358,13 +352,6 @@ object AddonConfig {
             Prefs.setConfigStatus(context, msg)
             msg
         }
-    }
-
-    /** @deprecated Use [importFromUsb] with the writable cache dir. */
-    fun importFromUsbRoot(context: Context, usbRoot: File): String {
-        val writable = Prefs.cacheDirPath(context)?.let { File(it) }
-            ?: File(usbRoot, "Android/data/${context.packageName}/files/LocalCache")
-        return importFromUsb(context, usbRoot, writable)
     }
 
     fun summaryLine(context: Context): String {
