@@ -14,12 +14,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(__file__).resolve().parent.parent / "android/app/src/main/assets/season-clip.mp4"
 LINES = [
-    ("Download da temporada iniciado", 60, "#8ab4f8"),
-    ("Pode voltar: os episódios continuam baixando no HD", 38, "#e8eaed"),
-    ("Acompanhe no celular em Configurações (/settings)", 32, "#9aa0a6"),
+    ("Season download started", 60, "#8ab4f8"),
+    ("You can go back: episodes keep downloading to the drive", 38, "#e8eaed"),
+    ("Follow progress on your phone in Settings (/settings)", 32, "#9aa0a6"),
 ]
 SECONDS = 600
-# DejaVu (free licence) ships with matplotlib; Pillow's built-in font has no accents.
+# DejaVu (free licence) ships with matplotlib.
 FONT = Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf"
 
 card = Image.new("RGB", (1280, 720), "#0f1115")

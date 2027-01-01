@@ -203,7 +203,7 @@ class RoundTwoTest {
     fun anAnsweredEmptyListGivesTheEpisodeUp() {
         val result = after(NoSource(empty = true))
         assertEquals(EpisodeState.FAILED, result.episodes[0].state)
-        assertEquals("nenhuma fonte encontrada", result.episodes[0].error)
+        assertEquals("no sources found", result.episodes[0].error)
     }
 
     @Test

@@ -41,7 +41,7 @@ object StreamResponseBuilder {
     /** No bingeGroup, so Stremio's auto-play can never pick it for the next episode. */
     fun seasonRow(season: Int, description: String, url: String): JSONObject =
         JSONObject()
-            .put("name", "⬇️ Temporada $season")
+            .put("name", "⬇️ Season $season")
             .put("description", description)
             .put("url", url)
             .put("behaviorHints", JSONObject().put("notWebReady", true))

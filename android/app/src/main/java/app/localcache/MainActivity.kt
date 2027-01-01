@@ -279,7 +279,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         urlText.text = buildString {
-            appendLine("PIN das configurações: ${Prefs.adminPin(this@MainActivity)}")
+            appendLine("Settings PIN: ${Prefs.adminPin(this@MainActivity)}")
             appendLine()
             appendLine("1) Configure first (phone/PC on same Wi‑Fi):")
             appendLine(Prefs.settingsUrl(this@MainActivity))

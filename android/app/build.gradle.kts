@@ -55,13 +55,13 @@ android {
                 abiFilters += "x86_64"
             }
         }
-        create("temporada") {
+        create("seasons") {
             // Own identity (id, prefs, addon id, port) so it installs beside the official app.
             dimension = "audience"
-            applicationId = "app.localcache.temporada"
-            resValue("string", "app_name", "Local Cache Temporadas")
-            buildConfigField("String", "PREFS_FILE", "\"local_cache_temporada\"")
-            buildConfigField("String", "ADDON_ID", "\"org.localcache.temporada\"")
+            applicationId = "app.localcache.seasons"
+            resValue("string", "app_name", "Local Cache Seasons")
+            buildConfigField("String", "PREFS_FILE", "\"local_cache_seasons\"")
+            buildConfigField("String", "ADDON_ID", "\"org.localcache.seasons\"")
             buildConfigField("int", "DEFAULT_PORT", "7110")
             buildConfigField("boolean", "UPDATE_CHECK", "false")
             buildConfigField("boolean", "ALLOW_TINY_INTERNAL", "false")

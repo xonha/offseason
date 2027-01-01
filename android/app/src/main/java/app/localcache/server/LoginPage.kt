@@ -10,11 +10,11 @@ object LoginPage {
         val error = message?.let { """<p class="err">$it</p>""" }.orEmpty()
         val body = """
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Local Cache - Entrar</title>
+  <title>Local Cache - Sign in</title>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 360px; margin: 48px auto; padding: 0 16px;
            background: #0f1115; color: #e8eaed; }
@@ -27,13 +27,13 @@ object LoginPage {
 </head>
 <body>
   <h1>Local Cache</h1>
-  <p>Digite o PIN que aparece na tela do app na TV.</p>
+  <p>Enter the PIN shown in the app on the TV.</p>
   $error
   <form method="POST" action="/login">
     <input type="hidden" name="next" value="$next">
     <input type="password" name="pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
            autocomplete="off" autofocus required aria-label="PIN">
-    <button type="submit">Entrar</button>
+    <button type="submit">Sign in</button>
   </form>
 </body>
 </html>

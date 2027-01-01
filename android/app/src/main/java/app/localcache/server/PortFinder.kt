@@ -11,7 +11,7 @@ object PortFinder {
      * WuPlay: 7001+ (keeps clear of old 7000 cache and Stremio 7100).
      */
     val candidates: List<Int>
-        get() = if (BuildConfig.FLAVOR == "temporada") {
+        get() = if (BuildConfig.FLAVOR == "seasons") {
             // Never the official app's 7100: both can be installed side by side.
             listOf(7110, 7111, 7112, 8767, 11472, 8092)
         } else if (BuildConfig.WUPLAY_MODE) {

@@ -119,11 +119,11 @@ class LocalHttpServer(
                     addHeader("Set-Cookie", "$SESSION_COOKIE=${result.token}; Path=/; HttpOnly; SameSite=Strict")
                     addHeader("Cache-Control", "no-store")
                 }
-            AdminAuth.Login.Wrong -> LoginPage.render(Response.Status.UNAUTHORIZED, next, "PIN incorreto.")
+            AdminAuth.Login.Wrong -> LoginPage.render(Response.Status.UNAUTHORIZED, next, "Wrong PIN.")
             is AdminAuth.Login.Locked -> LoginPage.render(
                 Response.Status.TOO_MANY_REQUESTS,
                 next,
-                "Muitas tentativas. Espere ${(result.retryInMs + 999) / 1000} s.",
+                "Too many attempts. Wait ${(result.retryInMs + 999) / 1000} s.",
             )
         }
     }
@@ -238,7 +238,7 @@ class LocalHttpServer(
                 val installUrl = Prefs.clientInstallUrl(appContext)
                 val appName = when {
                     BuildConfig.WUPLAY_MODE -> "Local Cache WuPlay"
-                    BuildConfig.FLAVOR == "temporada" -> appContext.getString(R.string.app_name)
+                    BuildConfig.FLAVOR == "seasons" -> appContext.getString(R.string.app_name)
                     else -> "Local Cache"
                 }
                 val descClient = if (BuildConfig.WUPLAY_MODE) "WuPlay" else "Stremio"

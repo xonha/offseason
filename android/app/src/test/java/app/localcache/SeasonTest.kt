@@ -98,17 +98,17 @@ class TransitionTest {
     @Test
     fun userCancelPausesAndOnlyResumeRestarts() {
         var j = SeasonRules.started(job(), "tt1:2:1", "k1")
-        j = SeasonRules.paused(j, "cancelada no app")
+        j = SeasonRules.paused(j, "cancelled in the app")
         assertEquals(JobState.PAUSED, j.state)
         assertTrue(!j.runnable)
-        assertEquals(JobState.PAUSED, SeasonRules.waiting(j, "sem rede").state)
+        assertEquals(JobState.PAUSED, SeasonRules.waiting(j, "no network").state)
         assertEquals(JobState.ACTIVE, SeasonRules.resumed(j).state)
     }
 
     @Test
     fun waitingBurnsNoCandidate() {
         var j = SeasonRules.started(job(), "tt1:2:1", "k1")
-        j = SeasonRules.waiting(j, "sem rede")
+        j = SeasonRules.waiting(j, "no network")
         assertEquals(JobState.WAITING, j.state)
         assertTrue(j.runnable)
         assertTrue(j.episodes[0].tried.isEmpty())
@@ -119,9 +119,9 @@ class TransitionTest {
     @Test
     fun noSpacePausesResumablyWithoutCycling() {
         var j = SeasonRules.started(job(), "tt1:2:1", "k1")
-        j = SeasonRules.paused(j, "sem espaço no armazenamento")
+        j = SeasonRules.paused(j, "not enough space on the drive")
         assertTrue(j.episodes[0].tried.isEmpty())
-        assertTrue(SeasonRules.describe(j, 2).startsWith("Pausada: sem espaço"))
+        assertTrue(SeasonRules.describe(j, 2).startsWith("Paused: not enough space"))
         assertEquals("tt1:2:1", SeasonRules.next(SeasonRules.resumed(j))!!.id)
     }
 
@@ -143,11 +143,11 @@ class TransitionTest {
     @Test
     fun relistingKeepsProgressAndAddsNewEpisodes() {
         var j = SeasonRules.succeeded(job(1), "tt1:2:1", "k1", null)
-        assertEquals("✅ Completa no HD", SeasonRules.describe(j, 2))
+        assertEquals("✅ Complete on the drive", SeasonRules.describe(j, 2))
         j = SeasonRules.requestedAgain(j)
         j = SeasonRules.listed(j, "Show", listOf("tt1:2:1" to 1, "tt1:2:2" to 2))
         assertEquals(EpisodeState.DONE, j.state(1))
-        assertEquals("Baixando 1/2", SeasonRules.describe(j, 2))
+        assertEquals("Downloading 1/2", SeasonRules.describe(j, 2))
     }
 
     @Test

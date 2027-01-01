@@ -359,12 +359,12 @@ object SettingsPage {
     </div>
     <p class="hint">Off by default. Debrid links stay first — torrents only fill in when nothing cached is available. While a torrent runs, your IP address is visible to everyone in the swarm, and it will be slower than a debrid link. Uploading is capped at 1 MB/s and stops the moment the file finishes.$torrentHint</p>
 
-    <label>Ao ligar a TV</label>
+    <label>When the TV turns on</label>
     <div class="box">
       <label class="row"><input type="checkbox" name="startWithTv" value="1" $startWithTvChecked>
-        Iniciar com a TV</label>
+        Start with the TV</label>
     </div>
-    <p class="hint">O servidor sobe sozinho quando a TV liga. Se você parar o servidor no app, ele fica parado até iniciar de novo.</p>
+    <p class="hint">The server starts on its own when the TV turns on. If you stop it in the app, it stays stopped until you start it again.</p>
 
     <label>Diagnostics</label>
     <div class="box">
@@ -512,36 +512,36 @@ object SettingsPage {
         val boxes = jobs.joinToString("\n") { job ->
             val episodes = job.episodes.joinToString("\n") { episode ->
                 val state = when (episode.state) {
-                    EpisodeState.PENDING -> "na fila"
+                    EpisodeState.PENDING -> "queued"
                     EpisodeState.DOWNLOADING ->
-                        "baixando ${CacheRegistry.progress(episode.cacheKey.orEmpty())}%"
-                    EpisodeState.DONE -> "✅ no HD"
-                    EpisodeState.FAILED -> "falhou"
-                    EpisodeState.REMOVED -> "apagado"
+                        "downloading ${CacheRegistry.progress(episode.cacheKey.orEmpty())}%"
+                    EpisodeState.DONE -> "✅ on the drive"
+                    EpisodeState.FAILED -> "failed"
+                    EpisodeState.REMOVED -> "deleted"
                 }
                 val error = episode.error
                     ?.takeIf { episode.state != EpisodeState.DONE }
                     ?.let { " · ${escape(it)}" }
                     .orEmpty()
-                """<div class="hint">Episódio ${episode.number}: $state$error</div>"""
+                """<div class="hint">Episode ${episode.number}: $state$error</div>"""
             }
             fun button(action: String, label: String, style: String = "") =
                 """<button type="submit" class="action $style" name="action" value="$action">$label</button>"""
             val buttons = buildList {
                 if (job.state == JobState.PAUSED) {
-                    add(button("seasonResume", "Continuar"))
+                    add(button("seasonResume", "Resume"))
                 } else if (!job.finished) {
-                    add(button("seasonPause", "Pausar", "secondary"))
+                    add(button("seasonPause", "Pause", "secondary"))
                 }
                 if (job.failed > 0 || job.episodes.any { it.state == EpisodeState.REMOVED }) {
-                    add(button("seasonRetry", "Tentar de novo"))
+                    add(button("seasonRetry", "Retry"))
                 }
-                add(button("seasonCancel", "Cancelar", "danger"))
+                add(button("seasonCancel", "Cancel", "danger"))
             }.joinToString("\n")
             """
             <form method="POST" action="/settings" class="box">
               <input type="hidden" name="job" value="${escape(job.id)}">
-              <b>${escape(job.title.ifBlank { job.imdb })} · Temporada ${job.season}</b>
+              <b>${escape(job.title.ifBlank { job.imdb })} · Season ${job.season}</b>
               <div>${escape(SeasonRules.describe(job, job.season))}</div>
               $episodes
               $buttons
@@ -549,9 +549,9 @@ object SettingsPage {
             """.trimIndent()
         }
         return """
-        <h2>Temporadas</h2>
-        <p class="hint">Cancelar mantém os episódios já baixados e descarta os incompletos.
-          <a href="/settings">Atualizar</a></p>
+        <h2>Seasons</h2>
+        <p class="hint">Cancel keeps the downloaded episodes and discards unfinished ones.
+          <a href="/settings">Refresh</a></p>
         $boxes
         """.trimIndent()
     }

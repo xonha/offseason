@@ -43,11 +43,11 @@ object SeasonQueue {
     private const val HTTP_STALL_MS = 5 * 60_000L
 
     // Waits that only something done at the TV can end: no point keeping it awake for them.
-    private const val OTHER_DIR = "o armazenamento selecionado é outro"
-    private const val NO_DRIVE = "HD desconectado"
-    private const val READ_ONLY = "HD sem permissão de escrita (somente leitura?)"
+    private const val OTHER_DIR = "a different storage is selected"
+    private const val NO_DRIVE = "drive disconnected"
+    private const val READ_ONLY = "drive is not writable (read-only?)"
     private const val TORRENTS_OFF = SeasonRules.TORRENTS_OFF
-    private const val NO_ADDON = "nenhum addon configurado"
+    private const val NO_ADDON = "no add-on configured"
     private val STUCK = setOf(OTHER_DIR, NO_DRIVE, READ_ONLY, TORRENTS_OFF, NO_ADDON)
 
     private val client = OkHttpClient.Builder()
@@ -142,8 +142,8 @@ object SeasonQueue {
     fun notificationLine(): String? {
         val job = snapshot().firstOrNull { it.runnable } ?: return null
         val count = if (job.listed) "${job.done}/${job.episodes.size}" else "…"
-        val waiting = if (job.state == JobState.WAITING) " · aguardando: ${job.reason}" else ""
-        return "Temporada ${job.season}: $count$waiting"
+        val waiting = if (job.state == JobState.WAITING) " · waiting: ${job.reason}" else ""
+        return "Season ${job.season}: $count$waiting"
     }
 
     // ---- requests from the viewer
@@ -169,7 +169,7 @@ object SeasonQueue {
     }
 
     fun pause(jobId: String) {
-        change(jobId) { SeasonRules.paused(it, "pelo usuário") }
+        change(jobId) { SeasonRules.paused(it, "by you") }
         DownloadEngine.stopSeasonRun("season paused") { key -> owns(jobId, key) }
         kick()
     }
@@ -222,7 +222,7 @@ object SeasonQueue {
     }
 
     fun onUserStopped(cacheKey: String) = changeOwner(cacheKey) { job, _ ->
-        SeasonRules.paused(job, "cancelada no app")
+        SeasonRules.paused(job, "cancelled in the app")
     }
 
     /** Files deleted from /settings are not fetched again until the season is asked for. */
@@ -253,7 +253,7 @@ object SeasonQueue {
                         val wiped = job.episodes
                             .filter { it.state == EpisodeState.DONE }
                             .fold(job) { acc, e -> SeasonRules.removed(acc, e.id) }
-                        SeasonRules.paused(wiped, "arquivos apagados")
+                        SeasonRules.paused(wiped, "files deleted")
                     }
                 },
             )
@@ -270,7 +270,7 @@ object SeasonQueue {
             return
         }
         if (noSpace) {
-            change(job.id) { SeasonRules.paused(it, "sem espaço no armazenamento") }
+            change(job.id) { SeasonRules.paused(it, "not enough space on the drive") }
             return
         }
         if (tooLarge) {
@@ -279,7 +279,7 @@ object SeasonQueue {
             discardPartial(job.dir, entry.cacheKey)
             return
         }
-        sourceFailed(context, job.id, episode.id, entry, entry.lastError ?: "falha no download")
+        sourceFailed(context, job.id, episode.id, entry, entry.lastError ?: "download failed")
     }
 
     private fun sourceFailed(
@@ -334,7 +334,7 @@ object SeasonQueue {
         // Never create the folder: that is how a season would land somewhere else.
         !File(job.dir).isDirectory -> NO_DRIVE
         !Conditions.isWritableDir(File(job.dir)) -> READ_ONLY
-        !hasNetwork(context) -> "sem rede"
+        !hasNetwork(context) -> "no network"
         else -> null
     }
 
@@ -348,7 +348,7 @@ object SeasonQueue {
     private fun interruption(): String? {
         PowerWatch.checkSuspend()
         return if (Conditions.interrupted(runMark, PowerWatch.mark())) {
-            "a TV suspendeu ou a rede caiu, tentando de novo"
+            "the TV slept or the network dropped, retrying"
         } else {
             null
         }
@@ -363,7 +363,7 @@ object SeasonQueue {
                 client.newCall(Request.Builder().url(upstream.manifestUrl).build()).execute().use { true }
             }.getOrDefault(false)
         }
-        return if (reachable) null else "sem acesso aos addons (internet?)"
+        return if (reachable) null else "cannot reach the add-ons (internet?)"
     }
 
     private fun list(context: Context, job: SeasonJob): Boolean {
@@ -377,11 +377,11 @@ object SeasonQueue {
             SeasonSources.parseCinemeta(it, job.imdb, job.season, System.currentTimeMillis())
         }
         if (listing == null) {
-            change(job.id) { SeasonRules.waiting(it, "sem acesso à lista de episódios") }
+            change(job.id) { SeasonRules.waiting(it, "cannot load the episode list") }
             return false
         }
         if (listing.episodes.isEmpty() && job.episodes.isEmpty()) {
-            change(job.id) { SeasonRules.paused(it, "nenhum episódio lançado") }
+            change(job.id) { SeasonRules.paused(it, "no released episodes") }
             return false
         }
         change(job.id) { SeasonRules.listed(it, listing.title, listing.episodes) }
@@ -495,7 +495,7 @@ object SeasonQueue {
             val (job, episode) = owner(entry.cacheKey) ?: continue
             if (episode.state != EpisodeState.DOWNLOADING) continue
             DownloadEngine.stopSeasonRun("source stopped responding") { it == entry.cacheKey }
-            appContext?.let { sourceFailed(it, job.id, episode.id, entry, "a fonte parou de responder") }
+            appContext?.let { sourceFailed(it, job.id, episode.id, entry, "the source stopped responding") }
             since = now
             kick()
         }

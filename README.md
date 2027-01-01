@@ -1,4 +1,4 @@
-# Local Cache Temporadas
+# Local Cache Seasons
 
 A fork of [Local Cache](https://github.com/heroiamarelo1/Local-Cache) by [heroiamarelo1](https://github.com/heroiamarelo1) that downloads **whole seasons in the background** to a USB drive, from inside Stremio on Android TV.
 
@@ -6,19 +6,17 @@ The app, the local add-on and the play-while-downloading idea are all the origin
 
 ## What this fork adds
 
-- **Season download.** Every episode's stream list gets a `⬇️ Temporada N` row. Selecting it queues the whole season, one episode at a time.
+- **Season download.** Every episode's stream list gets a `⬇️ Season N` row. Selecting it queues the whole season, one episode at a time.
 - **A queue that survives restarts.** It is saved to disk, waits if the drive or the network goes away, and tries up to three sources per episode. When it can, it stays on the same season pack.
 - **Playback comes first.** Anything you play interrupts the season download, which carries on afterwards.
 - **Pinned files.** Season episodes are never deleted by the automatic cleanup that makes room for new downloads.
 - **Downloads in standby.** The app keeps the CPU and Wi-Fi awake while there is something to download, and releases them afterwards.
 - **Season controls in `/settings`.** Progress per episode, and buttons to manage each season.
-- **Installs beside the original.** Package `app.localcache.temporada`, port **7110**, its own settings, and no update check against the original's releases.
+- **Installs beside the original.** Package `app.localcache.seasons`, port **7110**, its own settings, and no update check against the original's releases.
 - **Start on boot**, which can be turned off.
 - **PIN for the settings pages.** The original leaves them open to anyone on the same network. The TV shows a 6-digit PIN.
 - **Gentler torrents on TVs with little memory**, and a clear refusal of files over 4 GB on FAT32 instead of a failed download.
 - **Torrent resume fix.** Data that arrived before the file was renamed could make a corrupt file count as complete.
-
-The new texts in the app are in Brazilian Portuguese.
 
 ## Status
 
@@ -52,13 +50,13 @@ There is no ready-made APK yet. Build it with JDK 21 and the Android SDK:
 
 ```bash
 cd android
-bash ./gradlew :app:testTemporadaDebugUnitTest :app:assembleTemporadaDebug
+bash ./gradlew :app:testSeasonsDebugUnitTest :app:assembleSeasonsDebug
 ```
 
 1. Install the APK on the TV and start the server.
 2. On your phone, on the same Wi-Fi, open `TV_IP:7110/settings` and type the PIN shown in the app on the TV. Add your manifests, and turn on **Torrents** if you don't use debrid.
 3. In Stremio on the TV, add `http://127.0.0.1:7110/manifest.json`.
-4. Open an episode and pick `⬇️ Temporada N`.
+4. Open an episode and pick `⬇️ Season N`.
 
 Only download what you have the right to.
 

@@ -85,9 +85,9 @@ data class SeasonJob(
 
 object SeasonRules {
     const val MAX_CANDIDATES = 3
-    const val ADDON_FAILED = "um addon não respondeu, tentando de novo"
-    const val TORRENTS_OFF = "torrents desligados nas configurações"
-    const val ALL_TOO_LARGE = "todas as fontes passam de 4 GB e o HD é FAT32"
+    const val ADDON_FAILED = "an add-on did not answer, retrying"
+    const val TORRENTS_OFF = "torrents are turned off in settings"
+    const val ALL_TOO_LARGE = "every source is over 4 GB and the drive is FAT32"
 
     fun jobId(imdb: String, season: Int): String = "$imdb:$season"
 
@@ -160,8 +160,8 @@ object SeasonRules {
         why.requestFailed -> waiting(job, ADDON_FAILED)
         why.torrentsOnly -> waiting(job, TORRENTS_OFF)
         why.allTooLarge -> noCandidates(job, episodeId, ALL_TOO_LARGE, replace = true)
-        why.empty -> noCandidates(job, episodeId, "nenhuma fonte encontrada")
-        else -> noCandidates(job, episodeId, "nenhuma fonte utilizável (torrents desligados?)")
+        why.empty -> noCandidates(job, episodeId, "no sources found")
+        else -> noCandidates(job, episodeId, "no usable source (torrents turned off?)")
     }
 
     /** The viewer played something else. The partial stays and the episode goes back in line. */
@@ -213,17 +213,17 @@ object SeasonRules {
     }
 
     fun describe(job: SeasonJob?, season: Int): String {
-        if (job == null) return "Baixar a temporada $season inteira no HD"
+        if (job == null) return "Download all of season $season to the drive"
         val count = "${job.done}/${job.episodes.size}"
-        val failures = if (job.failed > 0) " · ${job.failed} com falha" else ""
+        val failures = if (job.failed > 0) " · ${job.failed} failed" else ""
         return when {
             job.finished && job.episodes.isNotEmpty() && job.done == job.episodes.size ->
-                "✅ Completa no HD"
-            job.finished -> "Concluída: $count no HD$failures"
-            job.state == JobState.PAUSED -> "Pausada: ${job.reason ?: "pelo usuário"} · $count$failures"
-            job.state == JobState.WAITING -> "Aguardando: ${job.reason ?: "…"} · $count$failures"
-            !job.listed -> "Preparando a lista de episódios…"
-            else -> "Baixando $count$failures"
+                "✅ Complete on the drive"
+            job.finished -> "Finished: $count on the drive$failures"
+            job.state == JobState.PAUSED -> "Paused: ${job.reason ?: "by you"} · $count$failures"
+            job.state == JobState.WAITING -> "Waiting: ${job.reason ?: "…"} · $count$failures"
+            !job.listed -> "Preparing the episode list…"
+            else -> "Downloading $count$failures"
         }
     }
 }
