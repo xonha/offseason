@@ -56,6 +56,9 @@ android {
             }
         }
         create("seasons") {
+            // Sideloaded only. A TV running Android 12 delivered BOOT_COMPLETED after its 20 s
+            // exemption had expired, and apps targeting 31+ may not start a foreground service then.
+            targetSdk = 30
             // Own identity (id, prefs, addon id, port) so it installs beside the official app.
             dimension = "audience"
             applicationId = "app.localcache.seasons"
