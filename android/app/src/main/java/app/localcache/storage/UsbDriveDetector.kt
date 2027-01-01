@@ -9,6 +9,7 @@ import app.localcache.model.UsbVolume
 import java.io.File
 
 object UsbDriveDetector {
+    private val SHARED_ROOT = Regex("^/storage/emulated/\\d+")
 
     fun scan(context: Context): List<UsbVolume> {
         val found = linkedMapOf<String, UsbVolume>()
@@ -67,6 +68,8 @@ object UsbDriveDetector {
     }
 
     private fun removableRoot(file: File): File? {
+        // Shared storage moved to a USB drive: its root is the user's folder, not the parent.
+        SHARED_ROOT.find(file.absolutePath)?.let { return File(it.value) }
         var current = file
         repeat(6) {
             val parent = current.parentFile ?: return null
