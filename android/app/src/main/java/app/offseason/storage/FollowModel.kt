@@ -45,6 +45,8 @@ object FollowRules {
     private const val AFTER_RELEASE_MS = 5 * 60_000L
     private const val SOONEST_CHECK_MS = 10 * 60_000L
     private const val SOONEST_ALARM_MS = 60_000L
+    private const val AWAIT_BEFORE_MS = 12 * 60 * 60_000L
+    private const val AWAIT_AFTER_MS = 6 * 60 * 60_000L
 
     /**
      * Every dated episode of a Cinemeta series document, specials left out. Null when there
@@ -103,6 +105,14 @@ object FollowRules {
         val retry = retryAt?.coerceAtLeast(now + SOONEST_ALARM_MS)
         return listOfNotNull(periodic, release, retry).minOrNull()
     }
+
+    /**
+     * Whether to stay awake with the screen off for a release: from up to a night before it
+     * until its sources have had some hours to show up. [releases] are the ones still wanted.
+     * An alarm is not enough, because some TVs sleep through every alarm.
+     */
+    fun awaitsRelease(releases: List<Long>, now: Long): Boolean =
+        releases.any { now in (it - AWAIT_BEFORE_MS)..(it + AWAIT_AFTER_MS) }
 
     /** In the TV's time zone. */
     fun time(ms: Long): String = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.US).format(Date(ms))

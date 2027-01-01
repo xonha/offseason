@@ -31,6 +31,10 @@ object Follows {
     private const val TCL_WAKE_TAG = "PowerOnTime"
     private var tclWake: AlarmManager.OnAlarmListener? = null
 
+    /** When the next check is due. */
+    @Volatile
+    private var dueAt: Long? = null
+
     private val client = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
 
     @Volatile
@@ -60,6 +64,20 @@ object Follows {
 
     fun handled(imdb: String, episodes: List<EpisodeNo>) {
         tracker?.handled(imdb, episodes)
+    }
+
+    /** True while an episode is about to come out, or is out and has no source yet. */
+    fun awaitsRelease(): Boolean {
+        val next = all().filter { it.error != FollowRules.NO_DRIVE_SELECTED }.mapNotNull { it.next?.atMs }
+        return FollowRules.awaitsRelease(next + SeasonQueue.awaitedReleases(), System.currentTimeMillis())
+    }
+
+    /** For a TV held awake: Android can put an alarm off for hours while the screen is off. */
+    fun checkIfDue(context: Context) {
+        val due = dueAt ?: return
+        if (System.currentTimeMillis() < due) return
+        dueAt = null
+        checkSoon(context)
     }
 
     fun checkSoon(context: Context) {
@@ -106,6 +124,7 @@ object Follows {
             )
             val now = System.currentTimeMillis()
             val at = FollowRules.nextWake(all(), SeasonQueue.nextRetryAt(now), now)
+            dueAt = at
             if (at == null) alarms.cancel(intent) else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
             scheduleTclWake(context.applicationContext, alarms, at)
         }.onFailure { Log.e(TAG, "could not set the alarm", it) }

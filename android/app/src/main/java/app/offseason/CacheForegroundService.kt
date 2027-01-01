@@ -17,6 +17,7 @@ import androidx.core.app.ServiceCompat
 import app.offseason.server.ServerManager
 import app.offseason.storage.DiskQuota
 import app.offseason.storage.DownloadEngine
+import app.offseason.storage.Follows
 import app.offseason.storage.LocalLibrary
 import app.offseason.storage.SeasonQueue
 import app.offseason.torrent.TorrentEngine
@@ -95,6 +96,7 @@ class CacheForegroundService : Service() {
             val manager = getSystemService(NotificationManager::class.java)
             while (true) {
                 PowerWatch.checkSuspend()
+                Follows.checkIfDue(applicationContext)
                 holdLocks()
                 noticeDrive()
                 val port = ServerManager.activePort() ?: Prefs.serverPort(this@CacheForegroundService)
@@ -120,11 +122,12 @@ class CacheForegroundService : Service() {
 
     /**
      * Holds the CPU and Wi-Fi from before the screen goes off for as long as a download or a
-     * season job can progress, renewing without a gap (the first wake lock only lasts 8 hours,
-     * which a long queue can outlive), and lets both go once nothing can.
+     * season job can progress or a followed episode is about to come out, renewing without a gap
+     * (the first wake lock only lasts 8 hours, which a long queue can outlive), and lets both go
+     * once there is nothing to wait for.
      */
     private fun holdLocks() {
-        val needed = DownloadEngine.isBusy() || SeasonQueue.needsAwake()
+        val needed = DownloadEngine.isBusy() || SeasonQueue.needsAwake() || Follows.awaitsRelease()
         val wake = wakeLock ?: newWakeLock() ?: return
         val now = SystemClock.elapsedRealtime()
         if (needed) {

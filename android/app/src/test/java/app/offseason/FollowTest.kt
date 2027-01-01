@@ -313,6 +313,15 @@ class FollowTest {
     }
 
     @Test
+    fun theTvStaysAwakeOnlyAroundARelease() {
+        assertFalse(FollowRules.awaitsRelease(emptyList(), now))
+        assertFalse(FollowRules.awaitsRelease(listOf(now + 13 * HOUR), now))
+        assertTrue(FollowRules.awaitsRelease(listOf(now + 11 * HOUR), now))
+        assertTrue(FollowRules.awaitsRelease(listOf(now - 5 * HOUR), now))
+        assertFalse(FollowRules.awaitsRelease(listOf(now - 7 * HOUR), now))
+    }
+
+    @Test
     fun followRowsCannotBeAutoPlayed() {
         val follow = StreamResponseBuilder.followRow(false, null, "u")
         assertEquals("🔔 Follow this series", follow.getString("name"))

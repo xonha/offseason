@@ -136,6 +136,13 @@ object SeasonQueue {
         }
     }
 
+    /** Release times of the followed episodes that still have no source. */
+    fun awaitedReleases(): List<Long> = snapshot()
+        .filter { it.runnable && !(it.state == JobState.WAITING && it.reason in STUCK) }
+        .flatMap { it.episodes }
+        .filter { it.state == EpisodeState.PENDING }
+        .mapNotNull { it.releasedAt }
+
     /** The next time a followed episode without a source is worth asking about. */
     fun nextRetryAt(now: Long): Long? = snapshot()
         .filter { it.state != JobState.PAUSED }
